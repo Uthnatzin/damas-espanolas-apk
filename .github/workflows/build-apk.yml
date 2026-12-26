@@ -47,7 +47,21 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
-
+      - name: Replace Android app icons from Icon.png
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 -c '
+          from PIL import Image
+          import glob, shutil, os
+          src = Image.open("Icon.png").convert("RGBA")
+          os.makedirs("android/app/src/main/res/mipmap-anydpi-v26", exist_ok=True)
+          for f in glob.glob("android/app/src/main/res/mipmap-anydpi*/*"):
+              os.remove(f)
+          for path in glob.glob("android/app/src/main/res/mipmap-*/ic_launcher*.png"):
+              size = Image.open(path).size
+              src.resize(size, Image.Resampling.LANCZOS).save(path)
+              print("Updated:", path, size)
+          '
       - name: Build Debug APK
         working-directory: android
         run: |
