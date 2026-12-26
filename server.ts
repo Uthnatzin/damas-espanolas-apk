@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import express from 'express';
 import http from 'http';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
@@ -164,6 +165,13 @@ async function bootstrap() {
     res.json({ ok: true, rooms: rooms.size });
   });
 
+ const distCandidates = [
+    path.resolve(process.cwd(), 'dist'),
+    path.resolve(__dirname, 'dist'),
+    path.resolve(__dirname, '..', 'dist'),
+  ];
+  const distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -171,11 +179,14 @@ async function bootstrap() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
+  } else if (distDir) {
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    app.get('*', (_req, res) => {
+      res.status(200).send('Damas Españolas server is running.');
     });
   }
 
