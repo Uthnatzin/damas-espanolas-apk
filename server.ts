@@ -171,7 +171,7 @@ async function bootstrap() {
     path.resolve(__dirname, '..', 'dist'),
   ];
   const distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
-
+  console.log('cwd:', process.cwd(), 'candidates:', distCandidates, 'distDir:', distDir);
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
