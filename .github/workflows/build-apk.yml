@@ -40,13 +40,18 @@ jobs:
           {
             "appId": "com.damas.espanolas",
             "appName": "Damas Espanolas",
-            "webDir": "dist"
+            "webDir": "dist",
+            "server": {
+              "url": "https://damas-espanolas-apk.onrender.com",
+              "cleartext": false
+            }
           }
           EOF
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
+
       - name: Replace Android app icons from Icon.png
         run: |
           python3 -m pip install --quiet Pillow
@@ -62,6 +67,7 @@ jobs:
               src.resize(size, Image.Resampling.LANCZOS).save(path)
               print("Updated:", path, size)
           '
+
       - name: Build Debug APK
         working-directory: android
         run: |
