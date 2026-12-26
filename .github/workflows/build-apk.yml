@@ -35,10 +35,14 @@ jobs:
 
       - name: Setup Capacitor & build Android project
         run: |
-          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
-          if [ ! -f "capacitor.config.json" ] && [ ! -f "capacitor.config.ts" ]; then
-            npx cap init "Damas Espanolas" "com.damas.espanolas" --web-dir=dist
-          fi
+          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android jiti
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.damas.espanolas",
+            "appName": "Damas Espanolas",
+            "webDir": "dist"
+          }
+          EOF
           if [ ! -d "android" ]; then
             npx cap add android
           fi
