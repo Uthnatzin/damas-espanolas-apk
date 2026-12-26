@@ -221,16 +221,23 @@ async function bootstrap() {
       const room = getOrCreateRoom(roomCode);
       socket.join(roomCode);
 
-      // Reclaim seat if same session re-joins, else first 2 joiners get B then W, extras are Watchers
       let role: RoomRole = roleForSocket(room, socket.id);
       if (role === 'Watch') {
-        if (room.sessionB === sessionId || room.seatB === null) {
-          room.watchers.delete(socket.id);
+        room.watchers.delete(socket.id);
+
+        if (room.sessionB === sessionId && (room.seatB === null || room.seatB === socket.id)) {
           room.seatB = socket.id;
           room.sessionB = sessionId;
           role = 'B';
-        } else if (room.sessionW === sessionId || room.seatW === null) {
-          room.watchers.delete(socket.id);
+        } else if (room.sessionW === sessionId && (room.seatW === null || room.seatW === socket.id)) {
+          room.seatW = socket.id;
+          room.sessionW = sessionId;
+          role = 'W';
+        } else if (room.seatB === null) {
+          room.seatB = socket.id;
+          room.sessionB = sessionId;
+          role = 'B';
+        } else if (room.seatW === null) {
           room.seatW = socket.id;
           room.sessionW = sessionId;
           role = 'W';
@@ -244,7 +251,6 @@ async function bootstrap() {
       socketMeta.set(socket.id, { roomCode, role, sessionId });
       broadcastRoomState(io, room);
     });
-
     socket.on('make-move', (payload: unknown) => {
       const meta = socketMeta.get(socket.id);
       if (!meta) {
