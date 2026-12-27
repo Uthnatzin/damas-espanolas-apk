@@ -273,8 +273,9 @@ export function Board({
 
   return (
     <div
-      className="relative aspect-square w-full select-none rounded-[12px] p-1.5 sm:p-3.5"
+      className="damas-board-wrap relative aspect-square max-h-[calc(100dvh-190px)] max-w-full select-none rounded-[12px] p-1.5 sm:p-3"
       style={{
+        width: 'min(100%, calc(100dvh - 190px), 600px)',
         touchAction: 'pan-y',
         background: 'linear-gradient(145deg, #4b3628 0%, #342419 100%)',
         boxShadow:
@@ -343,7 +344,7 @@ export function Board({
                     !hasMandatoryCapture && (isNextHop || isFinalTarget)
                       ? 'ring-2 ring-inset ring-amber-500/60'
                       : ''
-                  } ${canInteract ? 'cursor-pointer active:brightness-98' : 'cursor-default'}`}
+                  } ${canInteract ? 'cursor-pointer active:brightness-95' : 'cursor-default'}`}
                 >
                   <span
                     className={`pointer-events-none absolute top-[5%] left-[6%] z-10 rounded-[3px] px-[2px] font-mono text-[8px] font-semibold leading-none tabular-nums sm:text-[10px] ${
