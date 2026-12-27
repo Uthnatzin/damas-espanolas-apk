@@ -1,5 +1,3 @@
-import { Share } from '@capacitor/share';
-
 const RECENT_KEY = 'damas_recent_rooms_v1';
 
 export function normalizeRoomCode(raw: string): string {
@@ -33,31 +31,27 @@ export function saveRecentRoom(code: string): string[] {
 
 export async function shareRoom(code: string, link: string): Promise<'shared' | 'copied' | 'cancelled'> {
   const text = `Damas Españolas Room: ${code}\n${link}`;
-  try {
-    await Share.share({
-      title: 'Damas Españolas Invite',
-      text,
-      url: link,
-      dialogTitle: 'Share Room Code',
-    });
-    return 'shared';
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message.toLowerCase() : '';
-    if (msg.includes('cancel') || msg.includes('dismiss')) return 'cancelled';
 
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({ title: 'Damas Españolas Invite', text, url: link });
-        return 'shared';
-      } catch {
+  if (typeof navigator !== 'undefined' && navigator.share) {
+    try {
+      await navigator.share({ title: 'Damas Españolas Invite', text, url: link });
+      return 'shared';
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : '';
+      if (msg.includes('cancel') || msg.includes('abort') || msg.includes('dismiss')) {
         return 'cancelled';
       }
     }
+  }
 
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard) {
+    try {
       await navigator.clipboard.writeText(link);
       return 'copied';
+    } catch {
+      return 'cancelled';
     }
-    return 'cancelled';
   }
+
+  return 'cancelled';
 }
