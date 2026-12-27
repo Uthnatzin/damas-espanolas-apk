@@ -99,7 +99,10 @@ function PieceDisc({
   );
 }
 
-function squareToVisualCenter(sq: number, flipped: boolean): { x: number; y: number; vRow: number; vCol: number } {
+function squareToVisualCenter(
+  sq: number,
+  flipped: boolean
+): { x: number; y: number; vRow: number; vCol: number } {
   const { row, col } = sqToRC(sq);
   const vRow = flipped ? 7 - row : row;
   const vCol = flipped ? 7 - col : col;
@@ -112,7 +115,8 @@ function squareToVisualCenter(sq: number, flipped: boolean): { x: number; y: num
 }
 
 const STRIPED_DARK_BG = {
-  backgroundImage: 'repeating-linear-gradient(-45deg, #4b3525 0px, #4b3525 5px, #3b281b 5px, #3b281b 10px)',
+  backgroundImage:
+    'repeating-linear-gradient(-45deg, #4b3525 0px, #4b3525 5px, #3b281b 5px, #3b281b 10px)',
 };
 
 export function Board({
@@ -131,7 +135,9 @@ export function Board({
   const [animStep, setAnimStep] = useState(0);
 
   useEffect(() => {
-    if (!activeAnimation || activeAnimation.path.length < 2) return;
+    if (!activeAnimation || !Array.isArray(activeAnimation.path) || activeAnimation.path.length < 2) {
+      return;
+    }
 
     const prefersReduced =
       typeof window !== 'undefined' &&
@@ -190,19 +196,22 @@ export function Board({
     const paths: number[][] = [];
     let prefixPts: number[] = [];
 
+    const safeMoves = Array.isArray(legalMoves) ? legalMoves : [];
+    const safePending = Array.isArray(pendingPath) ? pendingPath : [];
+
     if (canInteract) {
-      for (const m of legalMoves) {
+      for (const m of safeMoves) {
         movable.add(m.from);
-        if (hasMandatoryCapture && m.captures.length > 0) {
+        if (hasMandatoryCapture && Array.isArray(m.captures) && m.captures.length > 0) {
           origins.add(m.from);
         }
       }
     }
 
     if (canInteract && selectedSquare !== null) {
-      const prefix = pendingPath.length > 0 ? pendingPath : [selectedSquare];
-      const matching = legalMoves.filter((m) => {
-        if (m.path.length < prefix.length) return false;
+      const prefix = safePending.length > 0 ? safePending : [selectedSquare];
+      const matching = safeMoves.filter((m) => {
+        if (!Array.isArray(m.path) || m.path.length < prefix.length) return false;
         for (let i = 0; i < prefix.length; i++) {
           if (m.path[i] !== prefix[i]) return false;
         }
@@ -218,15 +227,20 @@ export function Board({
           targets.add(m.path[prefix.length]);
         }
         finals.add(m.to);
-        if (m.captures.length > 0) {
-          paths.push(m.path.slice(prefix.length - 1));
-          for (const cSq of m.captures) {
+        const caps = Array.isArray(m.captures) ? m.captures : [];
+        if (caps.length > 0) {
+          paths.push(m.path.slice(Math.max(0, prefix.length - 1)));
+          for (const cSq of caps) {
             capTargets.add(cSq);
           }
         }
         if (prefix.length > 1) {
-          for (let i = 0; i < prefix.length - 1; i++) {
-            pendingCaptured.add(m.captures[i]);
+          const limit = Math.min(prefix.length - 1, caps.length);
+          for (let i = 0; i < limit; i++) {
+            const cSq = caps[i];
+            if (typeof cSq === 'number') {
+              pendingCaptured.add(cSq);
+            }
           }
         }
       }
@@ -245,9 +259,12 @@ export function Board({
   }, [legalMoves, hasMandatoryCapture, canInteract, selectedSquare, pendingPath]);
 
   const animCoord = useMemo(() => {
-    if (!activeAnimation || activeAnimation.path.length < 2) return null;
+    if (!activeAnimation || !Array.isArray(activeAnimation.path) || activeAnimation.path.length < 2) {
+      return null;
+    }
     const clampedIdx = Math.max(0, Math.min(activeAnimation.path.length - 1, animStep));
     const sq = activeAnimation.path[clampedIdx];
+    if (typeof sq !== 'number') return null;
     return squareToVisualCenter(sq, flipped);
   }, [activeAnimation, animStep, flipped]);
 
@@ -256,11 +273,12 @@ export function Board({
 
   return (
     <div
-      className="relative w-full aspect-square rounded-[12px] p-1.5 sm:p-3.5 select-none"
+      className="relative aspect-square w-full select-none rounded-[12px] p-1.5 sm:p-3.5"
       style={{
         touchAction: 'pan-y',
         background: 'linear-gradient(145deg, #4b3628 0%, #342419 100%)',
-        boxShadow: '0 14px 30px rgba(32, 21, 13, 0.24), inset 0 1px 0 rgba(255, 244, 224, 0.16)',
+        boxShadow:
+          '0 14px 30px rgba(32, 21, 13, 0.24), inset 0 1px 0 rgba(255, 244, 224, 0.16)',
       }}
     >
       <div className="relative h-full w-full overflow-hidden rounded-[6px] border border-[#241810]">
@@ -273,26 +291,21 @@ export function Board({
               const isPlayable = sq !== null;
 
               if (!isPlayable) {
-                return (
-                  <div
-                    key={`${vr}-${vc}`}
-                    style={STRIPED_DARK_BG}
-                    aria-hidden="true"
-                  />
-                );
+                return <div key={`${vr}-${vc}`} style={STRIPED_DARK_BG} aria-hidden="true" />;
               }
 
-              const piece = board[sq];
+              const piece = board?.[sq];
               const isSelected = selectedSquare === sq;
               const isLastFrom = lastMove?.from === sq;
               const isLastTo = lastMove?.to === sq;
               const isNextHop = candidateTargets.has(sq);
               const isFinalTarget = candidateFinalTargets.has(sq);
               const isMovable = canInteract && movableOrigins.has(sq);
-              const isMustCap = mandatoryOrigins.has(sq) && !isSelected && pendingPath.length === 0;
+              const isMustCap =
+                mandatoryOrigins.has(sq) && !isSelected && pendingPath.length === 0;
               const isPendingGhost = capturedInPending.has(sq);
               const isCapturePreview = candidateCaptureTargets.has(sq) && !isPendingGhost;
-              const isInPendingPath = pendingPath.includes(sq);
+              const isInPendingPath = Array.isArray(pendingPath) && pendingPath.includes(sq);
               const isHiddenForAnim = activeAnimation !== null && activeAnimation.to === sq;
               const isDimmed =
                 selectedSquare !== null &&
@@ -333,7 +346,7 @@ export function Board({
                   } ${canInteract ? 'cursor-pointer active:brightness-98' : 'cursor-default'}`}
                 >
                   <span
-                    className={`pointer-events-none absolute top-[5%] left-[6%] z-10 rounded-[3px] px-[2px] font-mono text-[8px] sm:text-[10px] leading-none font-semibold tabular-nums ${
+                    className={`pointer-events-none absolute top-[5%] left-[6%] z-10 rounded-[3px] px-[2px] font-mono text-[8px] font-semibold leading-none tabular-nums sm:text-[10px] ${
                       isLastFrom || isLastTo || isNextHop || isFinalTarget || isSelected
                         ? 'bg-[#4b3525]/15 text-[#3b2719]'
                         : 'text-[#624833]/90'
@@ -369,7 +382,8 @@ export function Board({
                     <span
                       className="pointer-events-none absolute inset-[6%] z-20 rounded-full border-2 border-rose-500/95"
                       style={{
-                        boxShadow: '0 0 0 2px rgba(245, 158, 11, 0.35), inset 0 0 8px rgba(244, 63, 94, 0.25)',
+                        boxShadow:
+                          '0 0 0 2px rgba(245, 158, 11, 0.35), inset 0 0 8px rgba(244, 63, 94, 0.25)',
                       }}
                     />
                   )}
