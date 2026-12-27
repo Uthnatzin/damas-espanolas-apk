@@ -276,8 +276,8 @@ function generateManCaptures(
   const { row, col } = squareToCoord(startSq);
   let extended = false;
 
-  // Damas Españolas (Westerveld 1992): regular men capture forward OR backward diagonally
-  for (const [dr, dc] of ALL_DIAGS) {
+ // Regular men (peón) capture forward diagonally only
+ for (const [dr, dc] of forwardDirs(color)) {
     const midSq = coordToSquare(row + dr, col + dc);
     const landSq = coordToSquare(row + dr * 2, col + dc * 2);
     if (midSq === null || landSq === null) continue;
