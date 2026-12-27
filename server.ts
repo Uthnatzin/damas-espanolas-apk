@@ -63,6 +63,12 @@ function sanitizeRoomCode(raw: unknown): string {
     .slice(0, 20);
 }
 
+function sanitizeMessageId(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  return cleaned || fallback;
+}
+
 function getOrCreateRoom(code: string): RoomState {
   let room = rooms.get(code);
   if (!room) {
@@ -93,6 +99,13 @@ function roleForSocket(room: RoomState, socketId: string): RoomRole {
   return 'Watch';
 }
 
+function totalParticipants(room: RoomState): number {
+  let count = room.watchers.size;
+  if (room.seatB) count += 1;
+  if (room.seatW) count += 1;
+  return count;
+}
+
 function serializeRoomState(room: RoomState, yourRole: RoomRole) {
   return {
     roomCode: room.code,
@@ -106,7 +119,7 @@ function serializeRoomState(room: RoomState, yourRole: RoomRole) {
       B: room.seatB !== null,
       W: room.seatW !== null,
     },
-    watchers: room.watchers.size,
+    watchers: totalParticipants(room),
     version: room.version,
   };
 }
@@ -133,6 +146,7 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
 
   if (!room) return;
 
+  const leftRole = roleForSocket(room, socket.id);
   if (room.seatB === socket.id) {
     room.seatB = null;
     room.sessionB = null;
@@ -144,11 +158,24 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
   }
   room.updatedAt = Date.now();
 
-  if (!room.seatB && !room.seatW && room.watchers.size === 0) {
+  const remaining = totalParticipants(room);
+  if (remaining === 0) {
     if (room.history.length === 0) {
       rooms.delete(room.code);
       return;
     }
+  } else {
+    const label = leftRole === 'Watch' ? 'Watcher' : `Player ${leftRole}`;
+    socket.to(room.code).emit('peer-left', {
+      roomCode: room.code,
+      role: leftRole,
+      label,
+      watchers: remaining,
+    });
+    io.to(room.code).emit('watchers-update', {
+      roomCode: room.code,
+      watchers: remaining,
+    });
   }
 
   broadcastRoomState(io, room);
@@ -158,7 +185,7 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
 setInterval(() => {
   const cutoff = Date.now() - 1000 * 60 * 30;
   for (const [code, room] of rooms.entries()) {
-    if (!room.seatB && !room.seatW && room.watchers.size === 0 && room.updatedAt < cutoff) {
+    if (totalParticipants(room) === 0 && room.updatedAt < cutoff) {
       rooms.delete(code);
     }
   }
@@ -250,6 +277,9 @@ async function bootstrap() {
       }
 
       const room = getOrCreateRoom(roomCode);
+      const wasAlreadyInRoom =
+        room.seatB === socket.id || room.seatW === socket.id || room.watchers.has(socket.id);
+
       socket.join(roomCode);
 
       let role: RoomRole = roleForSocket(room, socket.id);
@@ -280,6 +310,22 @@ async function bootstrap() {
 
       room.updatedAt = Date.now();
       socketMeta.set(socket.id, { roomCode, role, sessionId });
+
+      const count = totalParticipants(room);
+      if (!wasAlreadyInRoom) {
+        const label = role === 'Watch' ? 'Watcher' : `Player ${role}`;
+        socket.to(room.code).emit('peer-joined', {
+          roomCode: room.code,
+          role,
+          label,
+          watchers: count,
+        });
+        io.to(room.code).emit('watchers-update', {
+          roomCode: room.code,
+          watchers: count,
+        });
+      }
+
       broadcastRoomState(io, room);
     });
 
@@ -343,7 +389,6 @@ async function bootstrap() {
       room.version += 1;
       room.updatedAt = Date.now();
 
-      // Emit opponent-move to all other sockets in the room
       socket.to(room.code).emit('opponent-move', {
         roomCode: room.code,
         move: record,
@@ -354,7 +399,6 @@ async function bootstrap() {
         version: room.version,
       });
 
-      // Emit authoritative room-state to everyone so state/history stay synced
       broadcastRoomState(io, room);
     });
 
@@ -373,15 +417,15 @@ async function bootstrap() {
       const text = typeof data.text === 'string' ? data.text.trim().slice(0, 300) : '';
       if (!text) return;
 
-      // Simple per-socket rate limit (1 message per 650ms)
       const now = Date.now();
       const prevAt = chatRateLimit.get(socket.id) ?? 0;
       if (now - prevAt < 650) return;
       chatRateLimit.set(socket.id, now);
 
       const senderRole = roleForSocket(room, socket.id);
+      const fallbackId = `${now}-${Math.random().toString(36).slice(2, 8)}`;
       const msg: ChatMessagePayload = {
-        id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+        id: sanitizeMessageId(data.id, fallbackId),
         senderRole,
         text,
         timestamp: now,
@@ -391,7 +435,6 @@ async function bootstrap() {
       io.to(room.code).emit('chat-message', msg);
     });
 
-    // Support both reset-room (client) and reset-game (legacy)
     socket.on('reset-room', handleResetRoom);
     socket.on('reset-game', handleResetRoom);
 
