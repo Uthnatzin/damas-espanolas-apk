@@ -316,14 +316,13 @@ export default function App() {
     [displayedState.board, displayedState.turn]
   );
 
-  const { hasMandatoryCapture, maxCaptureCount } = useMemo(() => {
+  const { hasMandatoryCapture } = useMemo(() => {
     let maxCap = 0;
     for (const m of legalMoves) {
       if (m.captures.length > maxCap) maxCap = m.captures.length;
     }
     return {
       hasMandatoryCapture: maxCap > 0,
-      maxCaptureCount: maxCap,
     };
   }, [legalMoves]);
 
@@ -674,11 +673,14 @@ export default function App() {
     });
   }, [history.length, replayIndex]);
 
-  const handleSelectReplayIndex = useCallback((idx: number) => {
-    setIsPlayingReplay(false);
-    setReplayIndex(idx);
-    clearSelection();
-  }, [clearSelection]);
+  const handleSelectReplayIndex = useCallback(
+    (idx: number) => {
+      setIsPlayingReplay(false);
+      setReplayIndex(idx);
+      clearSelection();
+    },
+    [clearSelection]
+  );
 
   const handleTogglePlayReplay = useCallback(() => {
     if (history.length === 0) return;
@@ -702,6 +704,7 @@ export default function App() {
         isLive={isLive}
         isConnecting={isConnecting}
         role={role}
+        turn={displayedState.turn}
         watchers={watchers}
         copiedLink={copiedLink}
         recentRooms={recentRooms}
@@ -776,19 +779,29 @@ export default function App() {
         <SidePanel
           board={displayedState.board}
           turn={displayedState.turn}
+          winner={displayedState.winner}
+          hasMandatoryCapture={hasMandatoryCapture}
           isLive={isLive}
           studyMode={studyMode}
+          onToggleStudyMode={handleToggleStudyMode}
+          flipped={flipped}
+          onFlip={() => setFlipped((f) => !f)}
+          onReset={handleReset}
+          canReset={canReset}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
           history={history}
           replayIndex={replayIndex}
+          onSetReplayIndex={handleSelectReplayIndex}
           isPlayingReplay={isPlayingReplay}
+          onTogglePlayReplay={handleTogglePlayReplay}
           chatOpen={chatOpen}
           chatMessages={chatMessages}
           unreadChatCount={unreadChatCount}
-          onSelectReplayIndex={handleSelectReplayIndex}
-          onTogglePlayReplay={handleTogglePlayReplay}
           onOpenChat={handleOpenChat}
           onCloseChat={handleCloseChat}
           onSendChat={handleSendChat}
+          statusNote={statusNote}
         />
       </main>
     </div>
