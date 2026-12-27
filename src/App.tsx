@@ -88,24 +88,6 @@ function getInitialRoomFromUrl(): string {
     .slice(0, 20);
 }
 
-function buildBoardFromGolpe(preset: GolpePreset): { board: BoardMap; turn: PlayerColor } {
-  const nextBoard: BoardMap = {};
-  const blacks = Array.isArray(preset.pieces?.B) ? preset.pieces.B : [];
-  const whites = Array.isArray(preset.pieces?.W) ? preset.pieces.W : [];
-  for (const sq of blacks) {
-    if (typeof sq === 'number' && sq >= 1 && sq <= 32) {
-      nextBoard[sq] = 'B';
-    }
-  }
-  for (const sq of whites) {
-    if (typeof sq === 'number' && sq >= 1 && sq <= 32) {
-      nextBoard[sq] = 'W';
-    }
-  }
-  const turn: PlayerColor = preset.turn === 'B' ? 'B' : 'W';
-  return { board: nextBoard, turn };
-}
-
 export default function App() {
   const [flipped, setFlipped] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -163,7 +145,7 @@ export default function App() {
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
-    if (!piece || move.path.length < 2) return;
+    if (!piece || !Array.isArray(move.path) || move.path.length < 2) return;
     animSeqRef.current += 1;
     setActiveAnimation({
       id: animSeqRef.current,
@@ -257,11 +239,23 @@ export default function App() {
         activeGolpeLabel?: string | null;
       };
       if (saved.board && Object.keys(saved.board).length > 0) {
+        const safeHistory = Array.isArray(saved.history)
+          ? saved.history.filter(
+              (m) =>
+                m &&
+                typeof m.from === 'number' &&
+                typeof m.to === 'number' &&
+                Array.isArray(m.path) &&
+                m.path.length >= 2 &&
+                m.boardAfter &&
+                typeof m.boardAfter === 'object'
+            )
+          : [];
         setBoard(saved.board);
         setTurn(saved.turn === 'B' ? 'B' : 'W');
         setWinner(saved.winner ?? null);
-        setHistory(Array.isArray(saved.history) ? saved.history : []);
-        setReplayIndex(Array.isArray(saved.history) ? saved.history.length : 0);
+        setHistory(safeHistory);
+        setReplayIndex(safeHistory.length);
         setActiveGolpeLabel(saved.activeGolpeLabel ?? null);
       }
     } catch {
@@ -303,8 +297,8 @@ export default function App() {
       setTurn(payload.turn);
       setWinner(payload.winner);
       setLastMove(payload.lastMove);
-      setHistory(payload.history);
-      setReplayIndex(payload.history.length);
+      setHistory(Array.isArray(payload.history) ? payload.history : []);
+      setReplayIndex(Array.isArray(payload.history) ? payload.history.length : 0);
       setIsPlayingReplay(false);
       setStudyMode(false);
       setActiveGolpeLabel(null);
@@ -524,6 +518,9 @@ export default function App() {
       };
     }
     const rec = history[replayIndex - 1];
+    if (!rec || !rec.boardAfter) {
+      return { board, turn, winner, lastMove, isViewingHistory: false };
+    }
     const nextTurn = opponentOf(rec.player);
     return {
       board: rec.boardAfter,
@@ -542,7 +539,9 @@ export default function App() {
   const { hasMandatoryCapture } = useMemo(() => {
     let maxCap = 0;
     for (const m of legalMoves) {
-      if (m.captures.length > maxCap) maxCap = m.captures.length;
+      if (Array.isArray(m.captures) && m.captures.length > maxCap) {
+        maxCap = m.captures.length;
+      }
     }
     return { hasMandatoryCapture: maxCap > 0 };
   }, [legalMoves]);
@@ -554,7 +553,14 @@ export default function App() {
       return role !== 'Watch' && displayedState.turn === role;
     }
     return true;
-  }, [displayedState.isViewingHistory, displayedState.turn, displayedState.winner, isLive, role, studyMode]);
+  }, [
+    displayedState.isViewingHistory,
+    displayedState.turn,
+    displayedState.winner,
+    isLive,
+    role,
+    studyMode,
+  ]);
 
   const canReset = !isLive || role !== 'Watch';
 
@@ -848,50 +854,6 @@ export default function App() {
     [connectToRoomCode]
   );
 
-  const handleUndoSolo = useCallback(() => {
-    if (isLive || history.length === 0) return;
-    const nextHistory = history.slice(0, -1);
-    const prevRecord = nextHistory[nextHistory.length - 1];
-    setHistory(nextHistory);
-    setReplayIndex(nextHistory.length);
-    setIsPlayingReplay(false);
-    setWinner(null);
-    if (prevRecord) {
-      setBoard(cloneBoard(prevRecord.boardAfter));
-      setTurn(opponentOf(prevRecord.player));
-      setLastMove(prevRecord);
-    } else {
-      setBoard(cloneBoard(baseSnapshot.board));
-      setTurn(baseSnapshot.turn);
-      setLastMove(null);
-    }
-    clearSelection();
-  }, [baseSnapshot, clearSelection, history, isLive]);
-
-  const handleLoadGolpePreset = useCallback(
-    (preset: GolpePreset) => {
-      if (isLive) {
-        handleSwitchToSolo();
-      }
-      const { board: presetBoard, turn: presetTurn } = buildBoardFromGolpe(preset);
-      const snapshot = { board: cloneBoard(presetBoard), turn: presetTurn };
-      setBaseSnapshot(snapshot);
-      setBoard(cloneBoard(presetBoard));
-      setTurn(presetTurn);
-      setWinner(null);
-      setLastMove(null);
-      setHistory([]);
-      setReplayIndex(0);
-      setIsPlayingReplay(false);
-      setStudyMode(true);
-      setActiveGolpeLabel(preset.label || `Golpe #${preset.id ?? ''}`);
-      setActiveAnimation(null);
-      clearSelection();
-      flashNote(`${preset.label || 'Golpe'} ကို Solo လေ့ကျင့်ရန် တင်လိုက်ပါပြီ။`);
-    },
-    [clearSelection, flashNote, handleSwitchToSolo, isLive]
-  );
-
   const handleReset = useCallback(() => {
     if (isLive) {
       if (role === 'Watch') {
@@ -992,8 +954,15 @@ export default function App() {
 
   return (
     <div lang="my" className="app-shell damas-safe-shell mm-unicode min-h-dvh w-full">
-      <header className="app-header mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Damas Españolas</h1>
+      <header className="app-header mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-semibold">Damas Españolas</h1>
+          {activeGolpeLabel && (
+            <span className="rounded bg-[#e8dcc8] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
+              {activeGolpeLabel}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-2 text-sm">
           <button
             type="button"
@@ -1012,82 +981,73 @@ export default function App() {
         </div>
       </header>
 
-      <RoomBar
-        roomInput={roomInput}
-        onRoomInputChange={setRoomInput}
-        onJoinRoom={handleJoinRoom}
-        onLeaveRoom={handleSwitchToSolo}
-        onCopyLink={handleCopyLink}
-        onPasteRoomCode={handlePasteRoomCode}
-        onSelectRecentRoom={handleSelectRecentRoom}
-        recentRooms={recentRooms}
-        copiedLink={copiedLink}
-        isLive={isLive}
-        isConnecting={isConnecting}
-        role={role}
-        turn={displayedState.turn}
-        watchers={watchers}
-        activeRoomCode={activeRoomCode}
-        unreadChatCount={unreadChatCount}
-        onToggleChat={handleToggleChat}
-        whiteOnline={playersOnline.W}
-        blackOnline={playersOnline.B}
-      />
+      <div className="mx-auto w-full max-w-[1040px]">
+        <RoomBar
+          roomInput={roomInput}
+          onRoomInputChange={setRoomInput}
+          onJoinRoom={handleJoinRoom}
+          onLeaveRoom={handleSwitchToSolo}
+          onCopyLink={handleCopyLink}
+          onPasteRoomCode={handlePasteRoomCode}
+          onSelectRecentRoom={handleSelectRecentRoom}
+          recentRooms={recentRooms}
+          copiedLink={copiedLink}
+          isLive={isLive}
+          isConnecting={isConnecting}
+          role={role}
+          turn={displayedState.turn}
+          watchers={watchers}
+          activeRoomCode={activeRoomCode}
+          unreadChatCount={unreadChatCount}
+          onToggleChat={handleToggleChat}
+          whiteOnline={playersOnline.W}
+          blackOnline={playersOnline.B}
+        />
+      </div>
 
-      {statusNote && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-950"
-        >
-          {statusNote}
-        </div>
-      )}
-
-      <main className="mt-3 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="flex flex-col items-center gap-2">
+      <main className="mx-auto mt-3 grid w-full max-w-[1040px] min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,600px)_340px] lg:justify-center">
+        <section className="flex w-full min-w-0 flex-col items-center gap-2">
           <Board
             board={displayedState.board}
-            turn={displayedState.turn}
-            winner={displayedState.winner}
-            lastMove={displayedState.lastMove}
-            legalMoves={legalMoves}
-            selectedSquare={selectedSquare}
-            pendingPath={pendingPath}
             flipped={flipped}
             canInteract={canInteract}
+            selectedSquare={selectedSquare}
+            pendingPath={pendingPath}
+            legalMoves={legalMoves}
+            lastMove={displayedState.lastMove}
+            hasMandatoryCapture={hasMandatoryCapture}
             activeAnimation={activeAnimation}
-            onSquareClick={handleSquareClick}
             onAnimationEnd={handleAnimationEnd}
+            onSquareClick={handleSquareClick}
           />
         </section>
 
         <SidePanel
+          board={displayedState.board}
           turn={displayedState.turn}
           winner={displayedState.winner}
+          hasMandatoryCapture={hasMandatoryCapture}
+          isLive={isLive}
+          studyMode={studyMode}
+          onToggleStudyMode={handleToggleStudyMode}
+          flipped={flipped}
+          onFlip={() => setFlipped((f) => !f)}
+          onReset={handleReset}
+          canReset={canReset}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
           history={history}
           replayIndex={replayIndex}
+          onSetReplayIndex={handleSelectReplayIndex}
           isPlayingReplay={isPlayingReplay}
-          studyMode={studyMode}
-          isLive={isLive}
-          role={role}
-          canReset={canReset}
-          flipped={flipped}
-          muted={muted}
-          activeGolpeLabel={activeGolpeLabel}
+          onTogglePlayReplay={handleTogglePlayReplay}
           chatOpen={chatOpen}
           chatMessages={chatMessages}
-          onToggleFlip={() => setFlipped((f) => !f)}
-          onToggleMute={() => setMuted((m) => !m)}
-          onReset={handleReset}
-          onUndoSolo={handleUndoSolo}
-          onToggleStudyMode={handleToggleStudyMode}
-          onSelectReplayIndex={handleSelectReplayIndex}
-          onTogglePlayReplay={handleTogglePlayReplay}
-          onLoadGolpePreset={handleLoadGolpePreset}
+          unreadChatCount={unreadChatCount}
           onOpenChat={handleOpenChat}
           onCloseChat={handleCloseChat}
           onSendChat={handleSendChat}
+          statusNote={statusNote}
         />
       </main>
     </div>
