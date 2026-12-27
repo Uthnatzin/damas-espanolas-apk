@@ -38,6 +38,7 @@ export interface ChatMessage {
   senderRole: RoomRole;
   text: string;
   timestamp: number;
+  isSystem?: boolean;
 }
 
 export interface GolpePreset {
@@ -57,7 +58,14 @@ export interface GolpePreset {
   }>;
 }
 
-const SOLO_SAVE_KEY = 'damas_solo_state_v1';
+interface PeerEventPayload {
+  roomCode?: string;
+  role?: RoomRole;
+  watchers?: number;
+  label?: string;
+}
+
+const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -147,6 +155,8 @@ export default function App() {
   const mutedRef = useRef(muted);
   const chatOpenRef = useRef(chatOpen);
   const noteTimerRef = useRef<number | null>(null);
+  const prevWatchersRef = useRef(0);
+  const hasJoinedOnceRef = useRef(false);
 
   mutedRef.current = muted;
   activeRoomRef.current = activeRoomCode;
@@ -175,7 +185,7 @@ export default function App() {
     }
     noteTimerRef.current = window.setTimeout(() => {
       setStatusNote(null);
-    }, 3200);
+    }, 3600);
   }, []);
 
   const playMoveSound = useCallback((move: DamasMove) => {
@@ -188,12 +198,54 @@ export default function App() {
     }
   }, []);
 
+  const playConnectionChime = useCallback((kind: 'join' | 'leave') => {
+    if (mutedRef.current || typeof window === 'undefined') return;
+    try {
+      const win = window as unknown as { webkitAudioContext?: typeof AudioContext };
+      const AudioCtx = window.AudioContext || win.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const now = ctx.currentTime;
+      if (kind === 'join') {
+        osc.frequency.setValueAtTime(587.33, now);
+        osc.frequency.setValueAtTime(880, now + 0.09);
+      } else {
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(392, now + 0.09);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+      window.setTimeout(() => void ctx.close(), 350);
+    } catch {
+      // Ignore autoplay / audio context errors
+    }
+  }, []);
+
+  const pushSystemChat = useCallback((text: string) => {
+    const msg: ChatMessage = {
+      id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      senderRole: 'Watch',
+      text: `[System] ${text}`,
+      timestamp: Date.now(),
+      isSystem: true,
+    };
+    setChatMessages((prev) => [...prev.slice(-99), msg]);
+  }, []);
+
   const clearSelection = useCallback(() => {
     setSelectedSquare(null);
     setPendingPath([]);
   }, []);
 
-  // Restore offline solo practice state on mount if not joining a room via URL
+  // Restore offline solo state on mount if not joining via ?room=
   useEffect(() => {
     if (getInitialRoomFromUrl()) return;
     try {
@@ -215,7 +267,7 @@ export default function App() {
         setActiveGolpeLabel(saved.activeGolpeLabel ?? null);
       }
     } catch {
-      // Ignore malformed local cache
+      // Ignore malformed cache
     }
   }, []);
 
@@ -281,6 +333,11 @@ export default function App() {
     const handleDisconnect = () => {
       setIsLive(false);
       setIsConnecting(false);
+      if (hasJoinedOnceRef.current) {
+        flashNote('Online ချိတ်ဆက်မှု ပြတ်တောက်သွားပါပြီ။');
+        pushSystemChat('ချိတ်ဆက်မှု ပြတ်တောက်သွားပါသည်။');
+        playConnectionChime('leave');
+      }
     };
 
     const handleConnectError = () => {
@@ -291,7 +348,66 @@ export default function App() {
     };
 
     const handleRoomState = (payload: RoomStatePayload) => {
+      const hadPrev = hasJoinedOnceRef.current && activeRoomRef.current === payload.roomCode;
+      const prevW = prevWatchersRef.current;
+
       applyRoomState(payload);
+      hasJoinedOnceRef.current = true;
+      prevWatchersRef.current = payload.watchers;
+
+      if (!hadPrev) {
+        pushSystemChat(`Room ${payload.roomCode} ချိတ်ဆက်ပြီးပါပြီ (Role: ${payload.yourRole})။`);
+        if (payload.watchers > 1) {
+          flashNote(`တစ်ဖက်ကစားသမား ရှိနေပါပြီ (${payload.watchers} ယောက်)။`);
+          playConnectionChime('join');
+        }
+      } else if (payload.watchers > prevW) {
+        flashNote(`ကစားသမားအသစ် ဝင်လာပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat('တစ်ဖက်ကစားသမား Room ထဲ ဝင်လာပါသည်။');
+        playConnectionChime('join');
+      } else if (payload.watchers < prevW) {
+        flashNote(`တစ်ဖက်ကစားသမား ထွက်သွားပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat('တစ်ဖက်ကစားသမား Room မှ ထွက်သွားပါသည်။');
+        playConnectionChime('leave');
+      }
+    };
+
+    const handlePeerJoined = (payload?: PeerEventPayload) => {
+      if (typeof payload?.watchers === 'number') {
+        prevWatchersRef.current = payload.watchers;
+        setWatchers(payload.watchers);
+      }
+      const who = payload?.label || payload?.role || 'ကစားသမား';
+      flashNote(`${who} Online Room ထဲ ချိတ်ဆက်သွားပါပြီ။`);
+      pushSystemChat(`${who} ချိတ်ဆက်ဝင်ရောက်လာပါသည်။`);
+      playConnectionChime('join');
+    };
+
+    const handlePeerLeft = (payload?: PeerEventPayload) => {
+      if (typeof payload?.watchers === 'number') {
+        prevWatchersRef.current = payload.watchers;
+        setWatchers(payload.watchers);
+      }
+      const who = payload?.label || payload?.role || 'ကစားသမား';
+      flashNote(`${who} Room မှ ထွက်သွားပါပြီ။`);
+      pushSystemChat(`${who} Room မှ ထွက်သွားပါသည်။`);
+      playConnectionChime('leave');
+    };
+
+    const handleWatchersUpdate = (payload?: PeerEventPayload) => {
+      if (typeof payload?.watchers !== 'number') return;
+      const prev = prevWatchersRef.current;
+      prevWatchersRef.current = payload.watchers;
+      setWatchers(payload.watchers);
+      if (payload.watchers > prev) {
+        flashNote(`Online မှာ ချိတ်မိသူ တိုးလာပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat(`Room ထဲ ချိတ်ဆက်သူ ${payload.watchers} ယောက် ရှိပါသည်။`);
+        playConnectionChime('join');
+      } else if (payload.watchers < prev) {
+        flashNote(`တစ်ဖက်မှ ထွက်သွားပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat(`Room ထဲ ကျန်ရှိသူ ${payload.watchers} ယောက် ဖြစ်ပါသည်။`);
+        playConnectionChime('leave');
+      }
     };
 
     const handleOpponentMove = (payload: OpponentMovePayload) => {
@@ -325,10 +441,15 @@ export default function App() {
         senderRole: raw.senderRole || 'Watch',
         text,
         timestamp: raw.timestamp || Date.now(),
+        isSystem: Boolean(raw.isSystem),
       };
-      setChatMessages((prev) => [...prev.slice(-99), msg]);
-      if (!chatOpenRef.current) {
+      setChatMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        return [...prev.slice(-99), msg];
+      });
+      if (!chatOpenRef.current && !msg.isSystem) {
         setUnreadChatCount((c) => c + 1);
+        flashNote(`စာတိုအသစ်: ${text.slice(0, 40)}`);
       }
     };
 
@@ -336,10 +457,16 @@ export default function App() {
     socket.on('disconnect', handleDisconnect);
     socket.on('connect_error', handleConnectError);
     socket.on('room-state', handleRoomState);
+    socket.on('peer-joined', handlePeerJoined);
+    socket.on('player-joined', handlePeerJoined);
+    socket.on('peer-left', handlePeerLeft);
+    socket.on('player-left', handlePeerLeft);
+    socket.on('watchers-update', handleWatchersUpdate);
     socket.on('opponent-move', handleOpponentMove);
     socket.on('move-rejected', handleMoveRejected);
     socket.on('chat-message', handleChatMessage);
 
+    // Auto-join if ?room=CODE is in the URL
     const initialRoom = getInitialRoomFromUrl();
     if (initialRoom) {
       activeRoomRef.current = initialRoom;
@@ -355,6 +482,11 @@ export default function App() {
       socket.off('disconnect', handleDisconnect);
       socket.off('connect_error', handleConnectError);
       socket.off('room-state', handleRoomState);
+      socket.off('peer-joined', handlePeerJoined);
+      socket.off('player-joined', handlePeerJoined);
+      socket.off('peer-left', handlePeerLeft);
+      socket.off('player-left', handlePeerLeft);
+      socket.off('watchers-update', handleWatchersUpdate);
       socket.off('opponent-move', handleOpponentMove);
       socket.off('move-rejected', handleMoveRejected);
       socket.off('chat-message', handleChatMessage);
@@ -364,8 +496,17 @@ export default function App() {
         window.clearTimeout(noteTimerRef.current);
       }
     };
-  }, [applyRoomState, clearSelection, flashNote, playMoveSound, triggerMoveAnimation]);
+  }, [
+    applyRoomState,
+    clearSelection,
+    flashNote,
+    playConnectionChime,
+    playMoveSound,
+    pushSystemChat,
+    triggerMoveAnimation,
+  ]);
 
+  // Displayed board reflects replayIndex whenever user scrubs or studies history
   const displayedState = useMemo(() => {
     const isViewingHistory = history.length > 0 && replayIndex < history.length;
     if (!isViewingHistory) {
@@ -409,7 +550,9 @@ export default function App() {
     for (const m of legalMoves) {
       if (m.captures.length > maxCap) maxCap = m.captures.length;
     }
-    return { hasMandatoryCapture: maxCap > 0 };
+    return {
+      hasMandatoryCapture: maxCap > 0,
+    };
   }, [legalMoves]);
 
   const canInteract = useMemo(() => {
@@ -423,6 +566,7 @@ export default function App() {
 
   const canReset = !isLive || role !== 'Watch';
 
+  // Replay auto-play loop
   useEffect(() => {
     if (!isPlayingReplay) return;
     if (history.length === 0 || replayIndex >= history.length) {
@@ -493,6 +637,7 @@ export default function App() {
         return;
       }
 
+      // Offline / Study local move execution
       let activeBoard = board;
       let activeTurn = turn;
       let truncatedHistory = history;
@@ -657,6 +802,7 @@ export default function App() {
     setPlayMode('solo');
     setIsConnecting(false);
     setIsPlayingReplay(false);
+    hasJoinedOnceRef.current = false;
     activeRoomRef.current = null;
     if (socketRef.current?.connected) {
       socketRef.current.disconnect();
@@ -786,9 +932,16 @@ export default function App() {
         flashNote('Live room ထဲ ချိတ်ဆက်ပြီးမှ စာတိုပို့လို့ရပါမည်။');
         return;
       }
-      socket.emit('chat-message', { roomCode: code, text });
+      const msgId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      socket.emit('chat-message', {
+        roomCode: code,
+        id: msgId,
+        senderRole: role,
+        text,
+        timestamp: Date.now(),
+      });
     },
-    [flashNote]
+    [flashNote, role]
   );
 
   const handleToggleChat = useCallback(() => {
@@ -842,7 +995,7 @@ export default function App() {
     <div className="app-shell damas-safe-shell min-h-dvh w-full">
       <header className="app-header flex flex-wrap items-center justify-between gap-2 mb-2">
         <h1 className="text-xl font-semibold">Damas Españolas</h1>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2 text-sm">
           <button
             type="button"
             onClick={handleSwitchToSolo}
@@ -899,7 +1052,7 @@ export default function App() {
 
           <div className="status-strip w-full max-w-[600px] flex flex-wrap items-center justify-between gap-2 mt-2 text-sm">
             <span>
-              {isLive ? 'Live' : 'Offline Solo'} · {displayedState.turn} to move
+              {isLive ? `Live (${watchers})` : 'Offline Solo'} · {displayedState.turn} to move
               {activeGolpeLabel ? ` · ${activeGolpeLabel}` : ''}
               {displayedState.winner ? ` · Winner: ${displayedState.winner}` : ''}
             </span>
@@ -938,7 +1091,9 @@ export default function App() {
                   e.target.value = '';
                   if (!file) return;
                   try {
-                    const parsed = JSON.parse(await file.text()) as GolpePreset[] | { items?: GolpePreset[] };
+                    const parsed = JSON.parse(await file.text()) as
+                      | GolpePreset[]
+                      | { items?: GolpePreset[] };
                     const list = Array.isArray(parsed) ? parsed : parsed?.items;
                     if (Array.isArray(list) && list.length > 0) {
                       handleLoadGolpePreset(list[0]);
