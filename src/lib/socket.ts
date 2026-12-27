@@ -3,9 +3,23 @@ import type { BoardMap, DamasMove, MoveRecord, PlayerColor } from './damas';
 
 export type RoomRole = PlayerColor | 'Watch';
 
-export const SERVER_URL: string =
-  (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim() ||
-  (typeof window !== 'undefined' ? window.location.origin : '');
+function resolveServerUrl(): string {
+  const envUrl = (import.meta.env.VITE_SERVER_URL as string | undefined)?.trim();
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, '');
+  }
+
+  if (typeof window !== 'undefined' && window.location) {
+    const { protocol, origin } = window.location;
+    if (protocol === 'http:' || protocol === 'https:') {
+      return origin;
+    }
+  }
+
+  return '';
+}
+
+export const SERVER_URL: string = resolveServerUrl();
 
 export interface RoomStatePayload {
   roomCode: string;
@@ -34,15 +48,49 @@ export interface MoveRejectedPayload {
   reason: string;
 }
 
+export interface PeerPresencePayload {
+  roomCode: string;
+  role: RoomRole;
+  players: { B: boolean; W: boolean };
+  watchers: number;
+}
+
+export interface WatchersUpdatePayload {
+  roomCode: string;
+  watchers: number;
+  players?: { B: boolean; W: boolean };
+}
+
+export interface RoomChatPayload {
+  id?: string;
+  roomCode: string;
+  senderRole: RoomRole | 'System';
+  text: string;
+  timestamp?: number;
+}
+
 const SESSION_KEY = 'damas_session_id_v1';
 
 export function getSessionId(): string {
   if (typeof window === 'undefined') return 'ssr';
   try {
-    let id = window.sessionStorage.getItem(SESSION_KEY);
-    if (!id) {
-      id = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const existing =
+      window.sessionStorage.getItem(SESSION_KEY) ||
+      window.localStorage.getItem(SESSION_KEY);
+    if (existing) {
+      return existing;
+    }
+
+    const id = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    try {
       window.sessionStorage.setItem(SESSION_KEY, id);
+    } catch {
+      // Ignore sessionStorage write errors in restricted WebViews
+    }
+    try {
+      window.localStorage.setItem(SESSION_KEY, id);
+    } catch {
+      // Ignore localStorage write errors in restricted WebViews
     }
     return id;
   } catch {
@@ -51,11 +99,13 @@ export function getSessionId(): string {
 }
 
 export function createDamasSocket(): Socket {
-  return io(SERVER_URL, {
+  return io(SERVER_URL || undefined, {
     autoConnect: false,
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: 8,
     reconnectionDelay: 600,
+    reconnectionDelayMax: 4000,
+    timeout: 10000,
   });
 }
