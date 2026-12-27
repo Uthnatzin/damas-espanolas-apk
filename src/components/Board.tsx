@@ -52,7 +52,7 @@ function PieceDisc({
   const shadow = selected
     ? '0 10px 18px rgba(15, 10, 6, 0.44), 0 0 0 3px #f59e0b, 0 0 14px 2px rgba(245, 158, 11, 0.5)'
     : mustCapture
-      ? undefined // driven by .damas-must-capture pulse keyframes
+      ? undefined
       : movable
         ? '0 4px 8px rgba(15, 10, 6, 0.34), 0 0 0 2px rgba(245, 158, 11, 0.9), 0 0 8px rgba(245, 158, 11, 0.25)'
         : isWhite
@@ -61,7 +61,7 @@ function PieceDisc({
 
   return (
     <div
-      className={`damas-piece relative flex h-[78%] w-[78%] items-center justify-center rounded-full transition-transform duration-150 ${
+      className={`damas-piece ${isWhite ? 'damas-piece--w' : 'damas-piece--b'} relative flex h-[78%] w-[78%] items-center justify-center rounded-full transition-transform duration-150 ${
         selected ? 'scale-105 -translate-y-0.5' : ''
       } ${mustCapture && !selected ? 'damas-must-capture' : ''} ${
         dimmed ? 'opacity-55' : ''
@@ -73,7 +73,6 @@ function PieceDisc({
         boxShadow: shadow,
       }}
     >
-      {/* Concentric lathe ring like traditional wooden draughts men */}
       <div
         className={`flex h-[70%] w-[70%] items-center justify-center rounded-full border ${
           isWhite ? 'border-[#b9a382]/60' : 'border-[#6b5d52]/55'
@@ -129,7 +128,6 @@ export function Board({
   onAnimationEnd,
   onSquareClick,
 }: BoardProps) {
-  // GPU per-hop animation state
   const [animStep, setAnimStep] = useState(0);
 
   useEffect(() => {
@@ -141,18 +139,16 @@ export function Board({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReduced) {
-      onAnimationEnd(activeAnimation.id);
-      return;
+      const doneTimer = window.setTimeout(() => onAnimationEnd(activeAnimation.id), 0);
+      return () => window.clearTimeout(doneTimer);
     }
 
-    setAnimStep(0);
-
-    // Kick off first hop on next animation frame so GPU transition runs cleanly from origin
+    const resetTimer = window.setTimeout(() => setAnimStep(0), 0);
     const raf = window.requestAnimationFrame(() => {
       setAnimStep(1);
     });
 
-    const timers: number[] = [];
+    const timers: number[] = [resetTimer];
     const totalHops = activeAnimation.path.length - 1;
 
     for (let hop = 2; hop <= totalHops; hop++) {
@@ -248,7 +244,6 @@ export function Board({
     };
   }, [legalMoves, hasMandatoryCapture, canInteract, selectedSquare, pendingPath]);
 
-  // Compute current GPU transform for animating piece
   const animCoord = useMemo(() => {
     if (!activeAnimation || activeAnimation.path.length < 2) return null;
     const clampedIdx = Math.max(0, Math.min(activeAnimation.path.length - 1, animStep));
@@ -261,8 +256,9 @@ export function Board({
 
   return (
     <div
-      className="relative w-full aspect-square rounded-[12px] p-1.5 sm:p-3.5 select-none touch-manipulation"
+      className="relative w-full aspect-square rounded-[12px] p-1.5 sm:p-3.5 select-none"
       style={{
+        touchAction: 'pan-y',
         background: 'linear-gradient(145deg, #4b3628 0%, #342419 100%)',
         boxShadow: '0 14px 30px rgba(32, 21, 13, 0.24), inset 0 1px 0 rgba(255, 244, 224, 0.16)',
       }}
@@ -329,13 +325,13 @@ export function Board({
                   onClick={() => onSquareClick(sq)}
                   aria-label={label}
                   aria-pressed={isSelected}
-                  className={`damas-square-btn relative flex h-full w-full items-center justify-center touch-manipulation transition-colors duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-inset ${bgClass} ${
+                  style={{ touchAction: 'pan-y' }}
+                  className={`damas-square-btn relative flex h-full w-full items-center justify-center transition-colors duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-inset ${bgClass} ${
                     !hasMandatoryCapture && (isNextHop || isFinalTarget)
                       ? 'ring-2 ring-inset ring-amber-500/60'
                       : ''
                   } ${canInteract ? 'cursor-pointer active:brightness-98' : 'cursor-default'}`}
                 >
-                  {/* Crisp top-left square badge (01-32) on light playable squares */}
                   <span
                     className={`pointer-events-none absolute top-[5%] left-[6%] z-10 rounded-[3px] px-[2px] font-mono text-[8px] sm:text-[10px] leading-none font-semibold tabular-nums ${
                       isLastFrom || isLastTo || isNextHop || isFinalTarget || isSelected
@@ -346,7 +342,6 @@ export function Board({
                     {formatSquare(sq)}
                   </span>
 
-                  {/* Quiet legal destination: glowing gold dot */}
                   {(isNextHop || isFinalTarget) && !hasMandatoryCapture && !piece && (
                     <span
                       className="pointer-events-none h-[28%] w-[28%] rounded-full bg-amber-500/90"
@@ -354,7 +349,6 @@ export function Board({
                     />
                   )}
 
-                  {/* Capture landing target ring / intermediate hop marker */}
                   {(isNextHop || isFinalTarget) && hasMandatoryCapture && !piece && (
                     <span
                       className={`pointer-events-none flex items-center justify-center rounded-full ${
@@ -367,12 +361,10 @@ export function Board({
                     </span>
                   )}
 
-                  {/* Capture landing ring when looping back onto origin square */}
                   {(isNextHop || isFinalTarget) && piece && (
                     <span className="pointer-events-none absolute inset-[6%] z-20 rounded-full border-2 border-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.55)]" />
                   )}
 
-                  {/* Soft crimson/amber warning ring on captured enemy pieces along candidate paths */}
                   {isCapturePreview && (
                     <span
                       className="pointer-events-none absolute inset-[6%] z-20 rounded-full border-2 border-rose-500/95"
@@ -382,7 +374,6 @@ export function Board({
                     />
                   )}
 
-                  {/* Already jumped pieces during active multi-jump chain */}
                   {isPendingGhost && (
                     <span className="pointer-events-none absolute inset-[10%] z-20 rounded-full border-2 border-dashed border-rose-500/80" />
                   )}
@@ -408,7 +399,6 @@ export function Board({
           )}
         </div>
 
-        {/* Dashed/glowing SVG overlay connecting single & multi-jump capture paths */}
         {(previewCapturePaths.length > 0 || activePrefixPoints.length > 1) && (
           <svg
             viewBox="0 0 800 800"
@@ -425,7 +415,6 @@ export function Board({
               </filter>
             </defs>
 
-            {/* Remaining candidate capture routes (dashed animated gold/amber) */}
             {previewCapturePaths.map((p, idx) => {
               if (p.length < 2) return null;
               const pts = p
@@ -483,7 +472,6 @@ export function Board({
               );
             })}
 
-            {/* Already-selected active multi-jump prefix in solid amber */}
             {activePrefixPoints.length > 1 && (
               <polyline
                 points={activePrefixPoints
@@ -503,7 +491,6 @@ export function Board({
           </svg>
         )}
 
-        {/* GPU-accelerated sliding piece animation overlay (transform: translate3d, 240ms per hop) */}
         {activeAnimation && animCoord && (
           <div
             className="damas-moving-piece pointer-events-none absolute top-0 left-0 z-30 flex h-[12.5%] w-[12.5%] items-center justify-center"
