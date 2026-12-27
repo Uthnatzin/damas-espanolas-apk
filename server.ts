@@ -24,11 +24,13 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number.parseInt(process.env.PORT || '3000', 10);
 const IS_PROD = process.env.NODE_ENV === 'production';
+const CORS_ORIGIN = (process.env.CORS_ORIGIN || '*').trim() || '*';
 
 type RoomRole = PlayerColor | 'Watch';
 
 interface ChatMessagePayload {
   id: string;
+  roomCode: string;
   senderRole: RoomRole;
   text: string;
   timestamp: number;
@@ -42,11 +44,11 @@ interface RoomState {
   lastMove: DamasMove | null;
   history: MoveRecord[];
   version: number;
-  seatB: string | null; // socket.id
-  seatW: string | null; // socket.id
+  seatB: string | null;
+  seatW: string | null;
   sessionB: string | null;
   sessionW: string | null;
-  watchers: Set<string>; // socket.id
+  watchers: Set<string>;
   updatedAt: number;
 }
 
@@ -158,7 +160,12 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
   }
   room.updatedAt = Date.now();
 
+  const players = {
+    B: room.seatB !== null,
+    W: room.seatW !== null,
+  };
   const remaining = totalParticipants(room);
+
   if (remaining === 0) {
     if (room.history.length === 0) {
       rooms.delete(room.code);
@@ -170,30 +177,40 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
       roomCode: room.code,
       role: leftRole,
       label,
+      players,
       watchers: remaining,
     });
     io.to(room.code).emit('watchers-update', {
       roomCode: room.code,
       watchers: remaining,
+      players,
     });
   }
 
   broadcastRoomState(io, room);
 }
 
-// Garbage collect abandoned empty rooms every 10 minutes
+// Garbage collect abandoned empty rooms & stale rate-limit entries every 10 minutes
 setInterval(() => {
-  const cutoff = Date.now() - 1000 * 60 * 30;
+  const now = Date.now();
+  const roomCutoff = now - 1000 * 60 * 30;
   for (const [code, room] of rooms.entries()) {
-    if (totalParticipants(room) === 0 && room.updatedAt < cutoff) {
+    if (totalParticipants(room) === 0 && room.updatedAt < roomCutoff) {
       rooms.delete(code);
+    }
+  }
+
+  const rateCutoff = now - 1000 * 60 * 15;
+  for (const [socketId, lastAt] of chatRateLimit.entries()) {
+    if (lastAt < rateCutoff) {
+      chatRateLimit.delete(socketId);
     }
   }
 }, 1000 * 60 * 10);
 
 async function bootstrap() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '64kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size });
@@ -205,7 +222,7 @@ async function bootstrap() {
     path.resolve(__dirname, '..', 'dist'),
   ];
   const distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
-  console.log('cwd:', process.cwd(), 'candidates:', distCandidates, 'distDir:', distDir);
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -214,6 +231,7 @@ async function bootstrap() {
     });
     app.use(vite.middlewares);
   } else if (distDir) {
+    console.log('Serving static dist from:', distDir);
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -227,7 +245,7 @@ async function bootstrap() {
   const httpServer = http.createServer(app);
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: '*',
+      origin: CORS_ORIGIN === '*' ? '*' : CORS_ORIGIN.split(',').map((s) => s.trim()),
       methods: ['GET', 'POST'],
     },
     transports: ['websocket', 'polling'],
@@ -259,7 +277,10 @@ async function bootstrap() {
     };
 
     socket.on('join-room', (payload: unknown) => {
-      const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
       const roomCode = sanitizeRoomCode(data.roomCode ?? payload);
       if (!roomCode) {
         socket.emit('move-rejected', { reason: 'Enter a valid room code.' });
@@ -270,7 +291,6 @@ async function bootstrap() {
           ? data.sessionId.trim().slice(0, 64)
           : socket.id;
 
-      // Leave previous room if switching
       const existingMeta = socketMeta.get(socket.id);
       if (existingMeta && existingMeta.roomCode !== roomCode) {
         leaveCurrentRoom(io, socket);
@@ -312,21 +332,32 @@ async function bootstrap() {
       socketMeta.set(socket.id, { roomCode, role, sessionId });
 
       const count = totalParticipants(room);
+      const players = {
+        B: room.seatB !== null,
+        W: room.seatW !== null,
+      };
+
       if (!wasAlreadyInRoom) {
         const label = role === 'Watch' ? 'Watcher' : `Player ${role}`;
         socket.to(room.code).emit('peer-joined', {
           roomCode: room.code,
           role,
           label,
+          players,
           watchers: count,
         });
         io.to(room.code).emit('watchers-update', {
           roomCode: room.code,
           watchers: count,
+          players,
         });
       }
 
       broadcastRoomState(io, room);
+    });
+
+    socket.on('leave-room', () => {
+      leaveCurrentRoom(io, socket);
     });
 
     socket.on('make-move', (payload: unknown) => {
@@ -355,10 +386,15 @@ async function bootstrap() {
         return;
       }
 
-      const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
       let movePath: number[] = [];
       if (Array.isArray(data.path)) {
-        movePath = data.path.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 32);
+        movePath = data.path.filter(
+          (n): n is number => Number.isInteger(n) && n >= 1 && n <= 32
+        );
       } else if (Number.isInteger(data.from) && Number.isInteger(data.to)) {
         movePath = [data.from as number, data.to as number];
       }
@@ -406,7 +442,10 @@ async function bootstrap() {
       const meta = socketMeta.get(socket.id);
       if (!meta) return;
 
-      const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
       const requestedCode = sanitizeRoomCode(data.roomCode);
       const roomCode = requestedCode || meta.roomCode;
       if (roomCode !== meta.roomCode) return;
@@ -426,6 +465,7 @@ async function bootstrap() {
       const fallbackId = `${now}-${Math.random().toString(36).slice(2, 8)}`;
       const msg: ChatMessagePayload = {
         id: sanitizeMessageId(data.id, fallbackId),
+        roomCode: room.code,
         senderRole,
         text,
         timestamp: now,
