@@ -61,6 +61,7 @@ export interface GolpePreset {
 interface PeerEventPayload {
   roomCode?: string;
   role?: RoomRole;
+  players?: { B: boolean; W: boolean };
   watchers?: number;
   label?: string;
 }
@@ -106,14 +107,12 @@ function buildBoardFromGolpe(preset: GolpePreset): { board: BoardMap; turn: Play
 }
 
 export default function App() {
-  // Exact reference orientation (flipped=false): 32-29 top (White 21-32), 04-01 bottom (Black 01-12)
   const [flipped, setFlipped] = useState(false);
   const [muted, setMuted] = useState(false);
   const [playMode, setPlayMode] = useState<'solo' | 'online'>(() =>
     getInitialRoomFromUrl() ? 'online' : 'solo'
   );
 
-  // Authoritative / active game state
   const [baseSnapshot, setBaseSnapshot] = useState(() => createInitialSnapshot());
   const [board, setBoard] = useState<BoardMap>(() => baseSnapshot.board);
   const [turn, setTurn] = useState<PlayerColor>('W');
@@ -121,29 +120,29 @@ export default function App() {
   const [lastMove, setLastMove] = useState<DamasMove | null>(null);
   const [history, setHistory] = useState<MoveRecord[]>([]);
 
-  // Selection & multi-capture stepping state
   const [selectedSquare, setSelectedSquare] = useState<number | null>(null);
   const [pendingPath, setPendingPath] = useState<number[]>([]);
   const [activeAnimation, setActiveAnimation] = useState<ActiveMoveAnimation | null>(null);
 
-  // Offline Study / Replay & Golpe state
   const [studyMode, setStudyMode] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
   const [isPlayingReplay, setIsPlayingReplay] = useState(false);
   const [activeGolpeLabel, setActiveGolpeLabel] = useState<string | null>(null);
 
-  // Multiplayer room state
   const [roomInput, setRoomInput] = useState(() => getInitialRoomFromUrl());
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [isLive, setIsLive] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [role, setRole] = useState<RoomRole>('Watch');
+  const [playersOnline, setPlayersOnline] = useState<{ B: boolean; W: boolean }>({
+    B: false,
+    W: false,
+  });
   const [watchers, setWatchers] = useState(0);
   const [copiedLink, setCopiedLink] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [recentRooms, setRecentRooms] = useState<string[]>(() => loadRecentRooms());
 
-  // In-room chat state
   const [chatOpen, setChatOpen] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -245,7 +244,6 @@ export default function App() {
     setPendingPath([]);
   }, []);
 
-  // Restore offline solo state on mount if not joining via ?room=
   useEffect(() => {
     if (getInitialRoomFromUrl()) return;
     try {
@@ -271,7 +269,6 @@ export default function App() {
     }
   }, []);
 
-  // Persist offline solo progress
   useEffect(() => {
     if (isLive || playMode !== 'solo') return;
     try {
@@ -299,6 +296,7 @@ export default function App() {
       setIsLive(true);
       setIsConnecting(false);
       setRole(payload.yourRole);
+      setPlayersOnline(payload.players ?? { B: false, W: false });
       setWatchers(payload.watchers);
       setBaseSnapshot(createInitialSnapshot());
       setBoard(payload.board);
@@ -318,7 +316,6 @@ export default function App() {
     [clearSelection]
   );
 
-  // Initialize Socket.IO client once (connects only when joining a room or ?room=CODE is present)
   useEffect(() => {
     const socket = createDamasSocket();
     socketRef.current = socket;
@@ -333,6 +330,7 @@ export default function App() {
     const handleDisconnect = () => {
       setIsLive(false);
       setIsConnecting(false);
+      setPlayersOnline({ B: false, W: false });
       if (hasJoinedOnceRef.current) {
         flashNote('Online ချိတ်ဆက်မှု ပြတ်တောက်သွားပါပြီ။');
         pushSystemChat('ချိတ်ဆက်မှု ပြတ်တောက်သွားပါသည်။');
@@ -343,6 +341,7 @@ export default function App() {
     const handleConnectError = () => {
       setIsLive(false);
       setIsConnecting(false);
+      setPlayersOnline({ B: false, W: false });
       setPlayMode('solo');
       flashNote('Server မရပါ။ Offline Solo mode ဖြင့် ဆက်လက်လေ့ကျင့်နိုင်ပါသည်။');
     };
@@ -373,6 +372,7 @@ export default function App() {
     };
 
     const handlePeerJoined = (payload?: PeerEventPayload) => {
+      if (payload?.players) setPlayersOnline(payload.players);
       if (typeof payload?.watchers === 'number') {
         prevWatchersRef.current = payload.watchers;
         setWatchers(payload.watchers);
@@ -384,6 +384,7 @@ export default function App() {
     };
 
     const handlePeerLeft = (payload?: PeerEventPayload) => {
+      if (payload?.players) setPlayersOnline(payload.players);
       if (typeof payload?.watchers === 'number') {
         prevWatchersRef.current = payload.watchers;
         setWatchers(payload.watchers);
@@ -395,6 +396,7 @@ export default function App() {
     };
 
     const handleWatchersUpdate = (payload?: PeerEventPayload) => {
+      if (payload?.players) setPlayersOnline(payload.players);
       if (typeof payload?.watchers !== 'number') return;
       const prev = prevWatchersRef.current;
       prevWatchersRef.current = payload.watchers;
@@ -436,9 +438,11 @@ export default function App() {
     const handleChatMessage = (raw: Partial<ChatMessage> & { text?: string }) => {
       const text = (raw.text || '').trim().slice(0, 300);
       if (!text) return;
+      const senderRole: RoomRole =
+        raw.senderRole === 'B' || raw.senderRole === 'W' ? raw.senderRole : 'Watch';
       const msg: ChatMessage = {
         id: raw.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        senderRole: raw.senderRole || 'Watch',
+        senderRole,
         text,
         timestamp: raw.timestamp || Date.now(),
         isSystem: Boolean(raw.isSystem),
@@ -466,7 +470,6 @@ export default function App() {
     socket.on('move-rejected', handleMoveRejected);
     socket.on('chat-message', handleChatMessage);
 
-    // Auto-join if ?room=CODE is in the URL
     const initialRoom = getInitialRoomFromUrl();
     if (initialRoom) {
       activeRoomRef.current = initialRoom;
@@ -506,19 +509,11 @@ export default function App() {
     triggerMoveAnimation,
   ]);
 
-  // Displayed board reflects replayIndex whenever user scrubs or studies history
   const displayedState = useMemo(() => {
     const isViewingHistory = history.length > 0 && replayIndex < history.length;
     if (!isViewingHistory) {
-      return {
-        board,
-        turn,
-        winner,
-        lastMove,
-        isViewingHistory: false,
-      };
+      return { board, turn, winner, lastMove, isViewingHistory: false };
     }
-
     if (replayIndex <= 0) {
       return {
         board: baseSnapshot.board,
@@ -528,7 +523,6 @@ export default function App() {
         isViewingHistory: true,
       };
     }
-
     const rec = history[replayIndex - 1];
     const nextTurn = opponentOf(rec.player);
     return {
@@ -550,9 +544,7 @@ export default function App() {
     for (const m of legalMoves) {
       if (m.captures.length > maxCap) maxCap = m.captures.length;
     }
-    return {
-      hasMandatoryCapture: maxCap > 0,
-    };
+    return { hasMandatoryCapture: maxCap > 0 };
   }, [legalMoves]);
 
   const canInteract = useMemo(() => {
@@ -566,14 +558,12 @@ export default function App() {
 
   const canReset = !isLive || role !== 'Watch';
 
-  // Replay auto-play loop
   useEffect(() => {
     if (!isPlayingReplay) return;
     if (history.length === 0 || replayIndex >= history.length) {
       setIsPlayingReplay(false);
       return;
     }
-
     const id = window.setInterval(() => {
       setReplayIndex((prev) => {
         if (prev >= history.length) {
@@ -589,7 +579,6 @@ export default function App() {
         return next;
       });
     }, 850);
-
     return () => window.clearInterval(id);
   }, [history, isPlayingReplay, playMoveSound, replayIndex, triggerMoveAnimation]);
 
@@ -637,11 +626,9 @@ export default function App() {
         return;
       }
 
-      // Offline / Study local move execution
       let activeBoard = board;
       let activeTurn = turn;
       let truncatedHistory = history;
-
       if (displayedState.isViewingHistory) {
         activeBoard = displayedState.board;
         activeTurn = displayedState.turn;
@@ -804,7 +791,9 @@ export default function App() {
     setIsPlayingReplay(false);
     hasJoinedOnceRef.current = false;
     activeRoomRef.current = null;
+    setPlayersOnline({ B: false, W: false });
     if (socketRef.current?.connected) {
+      socketRef.current.emit('leave-room');
       socketRef.current.disconnect();
     }
     setIsLive(false);
@@ -812,7 +801,8 @@ export default function App() {
   }, [flashNote]);
 
   const handleJoinRoom = useCallback(() => {
-    const code = roomInput.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || generateRoomCode();
+    const code =
+      roomInput.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || generateRoomCode();
     connectToRoomCode(code);
   }, [connectToRoomCode, roomInput]);
 
@@ -848,6 +838,15 @@ export default function App() {
       flashNote('Clipboard permission denied.');
     }
   }, [flashNote]);
+
+  const handleSelectRecentRoom = useCallback(
+    (code: string) => {
+      const clean = normalizeRoomCode(code);
+      if (!clean) return;
+      connectToRoomCode(clean);
+    },
+    [connectToRoomCode]
+  );
 
   const handleUndoSolo = useCallback(() => {
     if (isLive || history.length === 0) return;
@@ -992,8 +991,8 @@ export default function App() {
   }, [history.length, replayIndex]);
 
   return (
-    <div className="app-shell damas-safe-shell min-h-dvh w-full">
-      <header className="app-header flex flex-wrap items-center justify-between gap-2 mb-2">
+    <div lang="my" className="app-shell damas-safe-shell mm-unicode min-h-dvh w-full">
+      <header className="app-header mb-2 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Damas Españolas</h1>
         <div className="flex items-center gap-2 text-sm">
           <button
@@ -1001,140 +1000,94 @@ export default function App() {
             onClick={handleSwitchToSolo}
             className={playMode === 'solo' && !isLive ? 'font-semibold underline' : 'opacity-75'}
           >
-            Solo (Offline)
+            Solo
           </button>
           <button
             type="button"
             onClick={handleJoinRoom}
-            className={isLive || playMode === 'online' ? 'font-semibold underline' : 'opacity-75'}
+            className={isLive ? 'font-semibold underline' : 'opacity-75'}
           >
-            Online Room
+            Online
           </button>
         </div>
       </header>
 
       <RoomBar
         roomInput={roomInput}
-        activeRoomCode={activeRoomCode}
+        onRoomInputChange={setRoomInput}
+        onJoinRoom={handleJoinRoom}
+        onLeaveRoom={handleSwitchToSolo}
+        onCopyLink={handleCopyLink}
+        onPasteRoomCode={handlePasteRoomCode}
+        onSelectRecentRoom={handleSelectRecentRoom}
+        recentRooms={recentRooms}
+        copiedLink={copiedLink}
         isLive={isLive}
         isConnecting={isConnecting}
         role={role}
         turn={displayedState.turn}
         watchers={watchers}
-        copiedLink={copiedLink}
-        recentRooms={recentRooms}
+        activeRoomCode={activeRoomCode}
         unreadChatCount={unreadChatCount}
-        onRoomInputChange={setRoomInput}
-        onJoinRoom={handleJoinRoom}
-        onCopyLink={handleCopyLink}
-        onPasteRoomCode={handlePasteRoomCode}
-        onSelectRecentRoom={connectToRoomCode}
         onToggleChat={handleToggleChat}
+        whiteOnline={playersOnline.W}
+        blackOnline={playersOnline.B}
       />
 
-      <main className="game-layout flex flex-col lg:flex-row gap-4 mt-3 items-start">
-        <section className="board-column w-full lg:flex-1 flex flex-col items-center">
-          <div className="board-box damas-board-wrap">
-            <Board
-              board={displayedState.board}
-              turn={displayedState.turn}
-              flipped={flipped}
-              canInteract={canInteract}
-              selectedSquare={selectedSquare}
-              pendingPath={pendingPath}
-              legalMoves={legalMoves}
-              lastMove={displayedState.lastMove}
-              activeAnimation={activeAnimation}
-              onSquareClick={handleSquareClick}
-              onAnimationEnd={handleAnimationEnd}
-            />
-          </div>
+      {statusNote && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-950"
+        >
+          {statusNote}
+        </div>
+      )}
 
-          <div className="status-strip w-full max-w-[600px] flex flex-wrap items-center justify-between gap-2 mt-2 text-sm">
-            <span>
-              {isLive ? `Live (${watchers})` : 'Offline Solo'} · {displayedState.turn} to move
-              {activeGolpeLabel ? ` · ${activeGolpeLabel}` : ''}
-              {displayedState.winner ? ` · Winner: ${displayedState.winner}` : ''}
-            </span>
-            {statusNote && <span className="status-note text-amber-800">{statusNote}</span>}
-          </div>
-
-          <div className="toolbar w-full max-w-[600px] flex flex-wrap items-center gap-2 mt-2">
-            <button type="button" onClick={handleToggleStudyMode}>
-              {studyMode ? 'Exit Study' : 'Study / Replay'}
-            </button>
-            {!isLive && (
-              <button type="button" onClick={handleUndoSolo} disabled={history.length === 0}>
-                Undo
-              </button>
-            )}
-            <button type="button" onClick={() => setFlipped((f) => !f)}>
-              Flip
-            </button>
-            <button type="button" onClick={handleReset} disabled={!canReset}>
-              Reset
-            </button>
-            <button type="button" onClick={() => setMuted((m) => !m)} aria-label="Toggle sound">
-              {muted ? 'Muted' : 'Sound'}
-            </button>
-            <button type="button" onClick={handleToggleChat}>
-              Chat{unreadChatCount > 0 ? ` (${unreadChatCount})` : ''}
-            </button>
-            <label className="cursor-pointer underline text-sm">
-              Load JSON
-              <input
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!file) return;
-                  try {
-                    const parsed = JSON.parse(await file.text()) as
-                      | GolpePreset[]
-                      | { items?: GolpePreset[] };
-                    const list = Array.isArray(parsed) ? parsed : parsed?.items;
-                    if (Array.isArray(list) && list.length > 0) {
-                      handleLoadGolpePreset(list[0]);
-                    } else {
-                      flashNote('JSON ထဲတွင် Golpe data မတွေ့ပါ။');
-                    }
-                  } catch {
-                    flashNote('JSON ဖိုင်ဖတ်၍ မရပါ။');
-                  }
-                }}
-              />
-            </label>
-          </div>
+      <main className="mt-3 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="flex flex-col items-center gap-2">
+          <Board
+            board={displayedState.board}
+            turn={displayedState.turn}
+            winner={displayedState.winner}
+            lastMove={displayedState.lastMove}
+            legalMoves={legalMoves}
+            selectedSquare={selectedSquare}
+            pendingPath={pendingPath}
+            flipped={flipped}
+            canInteract={canInteract}
+            activeAnimation={activeAnimation}
+            onSquareClick={handleSquareClick}
+            onAnimationEnd={handleAnimationEnd}
+          />
         </section>
 
         <SidePanel
-          board={displayedState.board}
           turn={displayedState.turn}
           winner={displayedState.winner}
-          hasMandatoryCapture={hasMandatoryCapture}
-          isLive={isLive}
-          studyMode={studyMode}
-          onToggleStudyMode={handleToggleStudyMode}
-          flipped={flipped}
-          onFlip={() => setFlipped((f) => !f)}
-          onReset={handleReset}
-          canReset={canReset}
-          muted={muted}
-          onToggleMute={() => setMuted((m) => !m)}
           history={history}
           replayIndex={replayIndex}
-          onSetReplayIndex={handleSelectReplayIndex}
           isPlayingReplay={isPlayingReplay}
-          onTogglePlayReplay={handleTogglePlayReplay}
+          studyMode={studyMode}
+          isLive={isLive}
+          role={role}
+          canReset={canReset}
+          flipped={flipped}
+          muted={muted}
+          activeGolpeLabel={activeGolpeLabel}
           chatOpen={chatOpen}
           chatMessages={chatMessages}
-          unreadChatCount={unreadChatCount}
+          onToggleFlip={() => setFlipped((f) => !f)}
+          onToggleMute={() => setMuted((m) => !m)}
+          onReset={handleReset}
+          onUndoSolo={handleUndoSolo}
+          onToggleStudyMode={handleToggleStudyMode}
+          onSelectReplayIndex={handleSelectReplayIndex}
+          onTogglePlayReplay={handleTogglePlayReplay}
+          onLoadGolpePreset={handleLoadGolpePreset}
           onOpenChat={handleOpenChat}
           onCloseChat={handleCloseChat}
           onSendChat={handleSendChat}
-          statusNote={statusNote}
         />
       </main>
     </div>
