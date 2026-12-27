@@ -27,6 +27,13 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 type RoomRole = PlayerColor | 'Watch';
 
+interface ChatMessagePayload {
+  id: string;
+  senderRole: RoomRole;
+  text: string;
+  timestamp: number;
+}
+
 interface RoomState {
   code: string;
   board: BoardMap;
@@ -45,6 +52,7 @@ interface RoomState {
 
 const rooms = new Map<string, RoomState>();
 const socketMeta = new Map<string, { roomCode: string; role: RoomRole; sessionId: string }>();
+const chatRateLimit = new Map<string, number>();
 
 function sanitizeRoomCode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -137,7 +145,6 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
   room.updatedAt = Date.now();
 
   if (!room.seatB && !room.seatW && room.watchers.size === 0) {
-    // Keep empty room briefly only if a game is in progress; otherwise clean up immediately.
     if (room.history.length === 0) {
       rooms.delete(room.code);
       return;
@@ -165,7 +172,7 @@ async function bootstrap() {
     res.json({ ok: true, rooms: rooms.size });
   });
 
- const distCandidates = [
+  const distCandidates = [
     path.resolve(process.cwd(), 'dist'),
     path.resolve(__dirname, 'dist'),
     path.resolve(__dirname, '..', 'dist'),
@@ -200,6 +207,30 @@ async function bootstrap() {
   });
 
   io.on('connection', (socket) => {
+    const handleResetRoom = () => {
+      const meta = socketMeta.get(socket.id);
+      if (!meta) return;
+      const room = rooms.get(meta.roomCode);
+      if (!room) return;
+
+      const role = roleForSocket(room, socket.id);
+      if (role === 'Watch') {
+        socket.emit('move-rejected', { reason: 'Only players (B/W) can reset the room.' });
+        return;
+      }
+
+      const snap = createInitialSnapshot();
+      room.board = snap.board;
+      room.turn = snap.turn;
+      room.winner = snap.winner;
+      room.lastMove = snap.lastMove;
+      room.history = [];
+      room.version += 1;
+      room.updatedAt = Date.now();
+
+      broadcastRoomState(io, room);
+    };
+
     socket.on('join-room', (payload: unknown) => {
       const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
       const roomCode = sanitizeRoomCode(data.roomCode ?? payload);
@@ -251,6 +282,7 @@ async function bootstrap() {
       socketMeta.set(socket.id, { roomCode, role, sessionId });
       broadcastRoomState(io, room);
     });
+
     socket.on('make-move', (payload: unknown) => {
       const meta = socketMeta.get(socket.id);
       if (!meta) {
@@ -326,31 +358,45 @@ async function bootstrap() {
       broadcastRoomState(io, room);
     });
 
-    socket.on('reset-game', () => {
+    socket.on('chat-message', (payload: unknown) => {
       const meta = socketMeta.get(socket.id);
       if (!meta) return;
-      const room = rooms.get(meta.roomCode);
+
+      const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+      const requestedCode = sanitizeRoomCode(data.roomCode);
+      const roomCode = requestedCode || meta.roomCode;
+      if (roomCode !== meta.roomCode) return;
+
+      const room = rooms.get(roomCode);
       if (!room) return;
 
-      const role = roleForSocket(room, socket.id);
-      if (role === 'Watch') {
-        socket.emit('move-rejected', { reason: 'Only players (B/W) can reset the room.' });
-        return;
-      }
+      const text = typeof data.text === 'string' ? data.text.trim().slice(0, 300) : '';
+      if (!text) return;
 
-      const snap = createInitialSnapshot();
-      room.board = snap.board;
-      room.turn = snap.turn;
-      room.winner = snap.winner;
-      room.lastMove = snap.lastMove;
-      room.history = [];
-      room.version += 1;
-      room.updatedAt = Date.now();
+      // Simple per-socket rate limit (1 message per 650ms)
+      const now = Date.now();
+      const prevAt = chatRateLimit.get(socket.id) ?? 0;
+      if (now - prevAt < 650) return;
+      chatRateLimit.set(socket.id, now);
 
-      broadcastRoomState(io, room);
+      const senderRole = roleForSocket(room, socket.id);
+      const msg: ChatMessagePayload = {
+        id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+        senderRole,
+        text,
+        timestamp: now,
+      };
+
+      room.updatedAt = now;
+      io.to(room.code).emit('chat-message', msg);
     });
 
+    // Support both reset-room (client) and reset-game (legacy)
+    socket.on('reset-room', handleResetRoom);
+    socket.on('reset-game', handleResetRoom);
+
     socket.on('disconnect', () => {
+      chatRateLimit.delete(socket.id);
       leaveCurrentRoom(io, socket);
     });
   });
