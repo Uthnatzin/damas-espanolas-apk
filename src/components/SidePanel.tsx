@@ -46,7 +46,7 @@ interface SidePanelProps {
   onTogglePlayReplay: () => void;
   chatOpen: boolean;
   chatMessages: ChatMessage[];
-  unreadChatCount: number;
+  unreadChatCount?: number;
   onOpenChat: () => void;
   onCloseChat: () => void;
   onSendChat: (text: string) => void;
@@ -84,7 +84,7 @@ export function SidePanel({
   onTogglePlayReplay,
   chatOpen,
   chatMessages,
-  unreadChatCount,
+  unreadChatCount = 0,
   onOpenChat,
   onCloseChat,
   onSendChat,
@@ -98,7 +98,8 @@ export function SidePanel({
   const counts = countPieces(board);
   const wTotal = counts.whiteMen + counts.whiteKings;
   const bTotal = counts.blackMen + counts.blackKings;
-  const activeMove = replayIndex > 0 && replayIndex <= history.length ? history[replayIndex - 1] : null;
+  const activeMove =
+    replayIndex > 0 && replayIndex <= history.length ? history[replayIndex - 1] : null;
 
   useEffect(() => {
     if (chatOpen) {
@@ -132,7 +133,10 @@ export function SidePanel({
   };
 
   return (
-    <aside className="flex w-full min-w-0 flex-col gap-3 overflow-hidden rounded-[10px] border border-[#d6cdc0] bg-[#faf7f2] p-3 sm:p-4">
+    <aside
+      lang="my"
+      className="mm-unicode flex w-full min-w-0 flex-col gap-3 overflow-hidden rounded-[10px] border border-[#d6cdc0] bg-[#faf7f2] p-3 sm:p-4"
+    >
       {/* Primary actions row: Study / Replay, Flip, Reset, Audio */}
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -150,7 +154,11 @@ export function SidePanel({
         <button
           type="button"
           onClick={onFlip}
-          title={flipped ? 'Orientation: 01–04 top, 29–32 bottom' : 'Orientation: 32–29 top, 04–01 bottom'}
+          title={
+            flipped
+              ? 'Orientation: 01–04 top, 29–32 bottom'
+              : 'Orientation: 32–29 top, 04–01 bottom'
+          }
           className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#d6cdc0] bg-white px-3 text-xs font-medium text-[#2f241c] transition-colors hover:bg-[#f0ebe2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer sm:h-9"
         >
           <RefreshCw className="h-3.5 w-3.5" />
@@ -202,7 +210,9 @@ export function SidePanel({
 
       {activeMove && activeMove.annotations && activeMove.annotations.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-[#e3dbd0] pb-2 font-mono text-[11px] text-[#4a3b2e]">
-          <span className="font-semibold text-[#231c16]">{formatRecordWithAnnotations(activeMove)}</span>
+          <span className="font-semibold text-[#231c16]">
+            {formatRecordWithAnnotations(activeMove)}
+          </span>
           <span aria-hidden="true">·</span>
           <span className="font-sans text-[#6e5e4e]">
             {activeMove.annotations.map((a) => ANNOTATION_LABELS[a]).join(', ')}
@@ -225,7 +235,9 @@ export function SidePanel({
             onCloseChat();
           }}
           className={`flex-1 whitespace-nowrap rounded py-2 text-xs font-semibold transition-colors cursor-pointer sm:py-1.5 ${
-            activeTab === 'moves' ? 'bg-white text-[#231c16] shadow-xs' : 'text-[#5c4f42] hover:text-[#231c16]'
+            activeTab === 'moves'
+              ? 'bg-white text-[#231c16] shadow-xs'
+              : 'text-[#5c4f42] hover:text-[#231c16]'
           }`}
         >
           Moves ({history.length})
@@ -237,7 +249,9 @@ export function SidePanel({
             onOpenChat();
           }}
           className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded py-2 text-xs font-semibold transition-colors cursor-pointer sm:py-1.5 ${
-            activeTab === 'chat' ? 'bg-white text-[#231c16] shadow-xs' : 'text-[#5c4f42] hover:text-[#231c16]'
+            activeTab === 'chat'
+              ? 'bg-white text-[#231c16] shadow-xs'
+              : 'text-[#5c4f42] hover:text-[#231c16]'
           }`}
         >
           <MessageSquare className="h-3.5 w-3.5" />
@@ -331,11 +345,15 @@ export function SidePanel({
           )}
 
           {/* Scrollable move notation log */}
-          <div className="damas-scroll h-[220px] sm:h-[260px] overflow-y-auto rounded-md border border-[#e3dbd0] bg-white p-2">
+          <div className="damas-scroll h-[220px] overflow-y-auto rounded-md border border-[#e3dbd0] bg-white p-2 sm:h-[260px]">
             {history.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs text-[#7c6d5e]">
                 <p>No moves yet.</p>
-                <p>{isLive ? 'Waiting for the first move.' : 'Tap a piece to start in Study / Replay.'}</p>
+                <p>
+                  {isLive
+                    ? 'Waiting for the first move.'
+                    : 'Tap a piece to start in Study / Replay.'}
+                </p>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-1.5 sm:gap-1">
@@ -353,13 +371,17 @@ export function SidePanel({
                           ? `${rec.notation} — ${anns.map((a) => `${a}: ${ANNOTATION_LABELS[a]}`).join('; ')}`
                           : rec.notation
                       }
-                      className={`flex min-h-[36px] sm:min-h-0 items-center justify-between gap-1 rounded px-2 py-1.5 sm:py-1 text-left font-mono text-[11px] tabular-nums transition-colors cursor-pointer ${
+                      className={`flex min-h-[36px] items-center justify-between gap-1 rounded px-2 py-1.5 text-left font-mono text-[11px] tabular-nums transition-colors cursor-pointer sm:min-h-0 sm:py-1 ${
                         active
                           ? 'bg-[#342419] text-[#faf7f2]'
                           : 'text-[#2e241c] hover:bg-[#f2ece2]'
                       }`}
                     >
-                      <span className={active ? 'shrink-0 text-[#e8c37a]' : 'shrink-0 text-[#8c7e70]'}>
+                      <span
+                        className={
+                          active ? 'shrink-0 text-[#e8c37a]' : 'shrink-0 text-[#8c7e70]'
+                        }
+                      >
                         {ply}.{rec.player}
                       </span>
                       <span className="truncate font-medium">
@@ -404,7 +426,7 @@ export function SidePanel({
               </div>
 
               {/* Message list */}
-              <div className="damas-scroll h-[200px] sm:h-[220px] overflow-y-auto rounded-md border border-[#e3dbd0] bg-white p-2.5">
+              <div className="damas-scroll h-[200px] overflow-y-auto rounded-md border border-[#e3dbd0] bg-white p-2.5 sm:h-[220px]">
                 {chatMessages.length === 0 ? (
                   <div className="flex h-full items-center justify-center text-center text-xs text-[#7c6d5e]">
                     စာတို မရှိသေးပါ။
@@ -412,7 +434,8 @@ export function SidePanel({
                 ) : (
                   <div className="flex flex-col gap-2">
                     {chatMessages.map((msg) => {
-                      const isSys = msg.isSystem || msg.senderRole === 'System';
+                      const isSys =
+                        Boolean(msg.isSystem) || (msg.senderRole as string) === 'System';
                       if (isSys) {
                         return (
                           <div
@@ -432,7 +455,9 @@ export function SidePanel({
                             <span className="font-mono font-semibold text-[#342419]">
                               {msg.senderRole}
                             </span>
-                            <span className="font-mono tabular-nums">{formatTime(msg.timestamp)}</span>
+                            <span className="font-mono tabular-nums">
+                              {formatTime(msg.timestamp)}
+                            </span>
                           </div>
                           <p className="break-words text-[#231c16]">{msg.text}</p>
                         </div>
@@ -457,7 +482,7 @@ export function SidePanel({
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder="စာတိုရိုက်ပါ..."
                   maxLength={300}
-                  className="h-10 min-w-0 flex-1 rounded-md border border-[#d6cdc0] bg-white px-3 text-[16px] sm:text-xs text-[#231c16] focus:border-[#6e4f34] focus:outline-none focus:ring-2 focus:ring-[#6e4f34]/20"
+                  className="h-10 min-w-0 flex-1 rounded-md border border-[#d6cdc0] bg-white px-3 text-[16px] text-[#231c16] focus:border-[#6e4f34] focus:outline-none focus:ring-2 focus:ring-[#6e4f34]/20 sm:text-xs"
                 />
                 <button
                   type="submit"
