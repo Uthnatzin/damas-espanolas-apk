@@ -54,16 +54,15 @@ export function RoomBar({
 
   const resolvedWhiteOnline = whiteOnline ?? (isLive && role === 'W');
   const resolvedBlackOnline = blackOnline ?? (isLive && role === 'B');
-  const hasPresence =
-    whiteOnline !== undefined || blackOnline !== undefined || isLive;
+  const hasPresence = whiteOnline !== undefined || blackOnline !== undefined || isLive;
   const bothConnected = Boolean(resolvedWhiteOnline && resolvedBlackOnline);
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-1.5">
-      {/* Compact single-row room bar */}
+    <div lang="my" className="mm-unicode flex w-full min-w-0 flex-col gap-1.5">
+      {/* Compact room bar (safe on narrow mobile screens) */}
       <form
         onSubmit={handleSubmit}
-        className="flex w-full min-w-0 flex-nowrap items-center gap-1.5 rounded-lg border border-[#d6cdc0] bg-[#faf7f2] px-2 py-1.5 sm:gap-2 sm:px-2.5 sm:py-2"
+        className="flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-lg border border-[#d6cdc0] bg-[#faf7f2] px-2 py-1.5 sm:gap-2 sm:overflow-visible sm:px-2.5 sm:py-2"
       >
         <input
           type="text"
@@ -77,7 +76,7 @@ export function RoomBar({
           autoCapitalize="characters"
           autoCorrect="off"
           spellCheck={false}
-          className="h-10 min-w-[64px] flex-1 rounded-md border border-[#d6cdc0] bg-white px-2 font-mono text-[16px] font-medium tracking-wide text-[#231c16] uppercase placeholder:normal-case placeholder:tracking-normal placeholder:text-[#8c7e70] focus:border-[#6e4f34] focus:outline-none focus:ring-2 focus:ring-[#6e4f34]/20 sm:h-8 sm:px-2.5 sm:text-xs"
+          className="h-10 min-w-[76px] flex-1 rounded-md border border-[#d6cdc0] bg-white px-2 font-mono text-[16px] font-medium tracking-wide text-[#231c16] uppercase placeholder:normal-case placeholder:tracking-normal placeholder:text-[#8c7e70] focus:border-[#6e4f34] focus:outline-none focus:ring-2 focus:ring-[#6e4f34]/20 sm:h-8 sm:min-w-[90px] sm:px-2.5 sm:text-xs"
         />
 
         <button
@@ -173,27 +172,27 @@ export function RoomBar({
         </p>
 
         <div className="flex shrink-0 items-center gap-2">
-          {hasPresence && (
+          {isLive && hasPresence && (
             <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px]">
               <span
-                className={resolvedWhiteOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'}
+                className={
+                  resolvedWhiteOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'
+                }
               >
                 W:{resolvedWhiteOnline ? '●' : '○'}
               </span>
               <span
-                className={resolvedBlackOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'}
+                className={
+                  resolvedBlackOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'
+                }
               >
                 B:{resolvedBlackOnline ? '●' : '○'}
               </span>
-              {isLive && (
-                <span
-                  className={
-                    bothConnected ? 'font-semibold text-emerald-700' : 'text-amber-700'
-                  }
-                >
-                  {bothConnected ? 'Matched' : 'Waiting'}
-                </span>
-              )}
+              <span
+                className={bothConnected ? 'font-semibold text-emerald-700' : 'text-amber-700'}
+              >
+                {bothConnected ? 'Matched' : 'Waiting'}
+              </span>
             </span>
           )}
           {activeRoomCode && isLive && (
