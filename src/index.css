@@ -2,11 +2,16 @@
 
 @theme {
   --font-display: "Fraunces", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-myanmar: "Noto Sans Myanmar", "Myanmar Text", "Padauk", "Pyidaungsu", "Leelawadee UI", sans-serif;
+  --font-sans: "Plus Jakarta Sans", var(--font-myanmar), system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
+  :root {
+    --font-myanmar-unicode: "Noto Sans Myanmar", "Myanmar Text", "Padauk", "Pyidaungsu", "Leelawadee UI", system-ui, -apple-system, sans-serif;
+  }
+
   html,
   body {
     min-height: 100dvh;
@@ -15,6 +20,7 @@
     overscroll-behavior-y: auto;
     -webkit-overflow-scrolling: touch;
     -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
   }
 
   body {
@@ -33,6 +39,15 @@
     font-family: inherit;
     touch-action: manipulation;
   }
+}
+
+/* Force clean Myanmar Unicode rendering without breaking layout */
+.mm-unicode,
+[lang="my"] {
+  font-family: var(--font-myanmar-unicode);
+  line-height: 1.75;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* Safe-area padding helper for Android Capacitor / notched phones */
