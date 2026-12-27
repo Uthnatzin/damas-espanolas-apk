@@ -1,4 +1,4 @@
-import { Check, Copy, MessageSquare } from 'lucide-react';
+import { Check, Copy, LogOut, MessageSquare } from 'lucide-react';
 import type { FormEvent } from 'react';
 import type { RoomRole } from '../lib/socket';
 import type { PlayerColor } from '../lib/damas';
@@ -7,6 +7,7 @@ interface RoomBarProps {
   roomInput: string;
   onRoomInputChange: (val: string) => void;
   onJoinRoom: () => void;
+  onLeaveRoom?: () => void;
   onCopyLink: () => void;
   onPasteRoomCode: () => void;
   onSelectRecentRoom: (code: string) => void;
@@ -28,6 +29,7 @@ export function RoomBar({
   roomInput,
   onRoomInputChange,
   onJoinRoom,
+  onLeaveRoom,
   onCopyLink,
   onPasteRoomCode,
   onSelectRecentRoom,
@@ -46,11 +48,15 @@ export function RoomBar({
 }: RoomBarProps) {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (isConnecting) return;
     onJoinRoom();
   };
 
-  const hasPresence = whiteOnline !== undefined || blackOnline !== undefined;
-  const bothConnected = Boolean(whiteOnline && blackOnline);
+  const resolvedWhiteOnline = whiteOnline ?? (isLive && role === 'W');
+  const resolvedBlackOnline = blackOnline ?? (isLive && role === 'B');
+  const hasPresence =
+    whiteOnline !== undefined || blackOnline !== undefined || isLive;
+  const bothConnected = Boolean(resolvedWhiteOnline && resolvedBlackOnline);
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-1.5">
@@ -62,7 +68,9 @@ export function RoomBar({
         <input
           type="text"
           value={roomInput}
-          onChange={(e) => onRoomInputChange(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
+          onChange={(e) =>
+            onRoomInputChange(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))
+          }
           placeholder="Room"
           aria-label="Room Code"
           maxLength={20}
@@ -74,17 +82,35 @@ export function RoomBar({
 
         <button
           type="submit"
-          className="h-10 shrink-0 whitespace-nowrap rounded-md bg-[#342419] px-2.5 text-xs font-semibold text-[#faf7f2] transition-colors active:bg-[#23170f] hover:bg-[#4b3628] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer sm:h-8 sm:px-3"
+          disabled={isConnecting}
+          className="h-10 shrink-0 whitespace-nowrap rounded-md bg-[#342419] px-2.5 text-xs font-semibold text-[#faf7f2] transition-colors active:bg-[#23170f] hover:bg-[#4b3628] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer sm:h-8 sm:px-3"
         >
           {isConnecting ? 'Joining…' : 'Create/Join'}
         </button>
+
+        {(isLive || isConnecting) && onLeaveRoom && (
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            aria-label="Leave room and return to offline solo"
+            title="Leave room (Solo)"
+            className="inline-flex h-10 min-w-[38px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer sm:h-8 sm:px-2"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Solo</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={onCopyLink}
           aria-label={copiedLink ? 'Link copied' : 'Copy invite link'}
           className="inline-flex h-10 min-w-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[#d6cdc0] bg-white px-2 text-xs font-medium text-[#3b2e24] transition-colors active:bg-[#e7dfd3] hover:bg-[#f0ebe2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer sm:h-8 sm:min-w-0 sm:px-2.5"
-          title={activeRoomCode ? `Copy invite link for ?room=${activeRoomCode}` : 'Copy invite link (?room=CODE)'}
+          title={
+            activeRoomCode
+              ? `Copy invite link for ?room=${activeRoomCode}`
+              : 'Copy invite link (?room=CODE)'
+          }
         >
           {copiedLink ? (
             <Check className="h-4 w-4 text-emerald-700 sm:h-3.5 sm:w-3.5" />
@@ -111,21 +137,25 @@ export function RoomBar({
           )}
         </button>
 
-        {/* Single status pill: Offline / Live */}
+        {/* Single status pill: Joining / Live / Offline */}
         <span
           className={`inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-semibold sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs ${
-            isLive
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-              : 'border-[#d6cdc0] bg-[#ece6dc] text-[#5c4f42]'
+            isConnecting
+              ? 'border-amber-300 bg-amber-50 text-amber-800'
+              : isLive
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                : 'border-[#d6cdc0] bg-[#ece6dc] text-[#5c4f42]'
           }`}
           role="status"
           aria-live="polite"
         >
           <span
-            className={`h-1.5 w-1.5 rounded-full ${isLive ? 'bg-emerald-600' : 'bg-[#8c7e70]'}`}
+            className={`h-1.5 w-1.5 rounded-full ${
+              isConnecting ? 'bg-amber-500' : isLive ? 'bg-emerald-600' : 'bg-[#8c7e70]'
+            }`}
             aria-hidden="true"
           />
-          {isLive ? 'Live' : 'Offline'}
+          {isConnecting ? 'Joining…' : isLive ? 'Live' : 'Offline'}
         </span>
       </form>
 
@@ -145,14 +175,22 @@ export function RoomBar({
         <div className="flex shrink-0 items-center gap-2">
           {hasPresence && (
             <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px]">
-              <span className={whiteOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'}>
-                W:{whiteOnline ? '●' : '○'}
+              <span
+                className={resolvedWhiteOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'}
+              >
+                W:{resolvedWhiteOnline ? '●' : '○'}
               </span>
-              <span className={blackOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'}>
-                B:{blackOnline ? '●' : '○'}
+              <span
+                className={resolvedBlackOnline ? 'font-semibold text-emerald-700' : 'text-[#8c7e70]'}
+              >
+                B:{resolvedBlackOnline ? '●' : '○'}
               </span>
               {isLive && (
-                <span className={bothConnected ? 'font-semibold text-emerald-700' : 'text-amber-700'}>
+                <span
+                  className={
+                    bothConnected ? 'font-semibold text-emerald-700' : 'text-amber-700'
+                  }
+                >
                   {bothConnected ? 'Matched' : 'Waiting'}
                 </span>
               )}
@@ -180,8 +218,9 @@ export function RoomBar({
               <button
                 key={code}
                 type="button"
+                disabled={isConnecting}
                 onClick={() => onSelectRecentRoom(code)}
-                className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition-colors disabled:opacity-60 cursor-pointer ${
                   activeRoomCode === code
                     ? 'bg-[#342419] text-[#faf7f2]'
                     : 'bg-[#475569] text-white hover:bg-[#334155]'
