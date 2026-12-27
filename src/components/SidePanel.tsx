@@ -411,20 +411,33 @@ export function SidePanel({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2">
-                    {chatMessages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className="rounded-md border border-[#ece5da] bg-[#faf7f2] px-2.5 py-1.5 text-xs"
-                      >
-                        <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[#7c6d5e]">
-                          <span className="font-mono font-semibold text-[#342419]">
-                            {msg.senderRole}
-                          </span>
-                          <span className="font-mono tabular-nums">{formatTime(msg.timestamp)}</span>
+                    {chatMessages.map((msg) => {
+                      const isSys = msg.isSystem || msg.senderRole === 'System';
+                      if (isSys) {
+                        return (
+                          <div
+                            key={msg.id}
+                            className="mx-auto my-0.5 rounded-full border border-[#e5d5b8] bg-[#f7efe0] px-3 py-1 text-center text-[11px] font-medium text-[#6e4b19]"
+                          >
+                            {msg.text}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          key={msg.id}
+                          className="rounded-md border border-[#ece5da] bg-[#faf7f2] px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[#7c6d5e]">
+                            <span className="font-mono font-semibold text-[#342419]">
+                              {msg.senderRole}
+                            </span>
+                            <span className="font-mono tabular-nums">{formatTime(msg.timestamp)}</span>
+                          </div>
+                          <p className="break-words text-[#231c16]">{msg.text}</p>
                         </div>
-                        <p className="break-words text-[#231c16]">{msg.text}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                     <div ref={chatEndRef} />
                   </div>
                 )}
