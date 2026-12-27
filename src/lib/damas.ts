@@ -93,9 +93,6 @@ export function formatSquare(sq: number): string {
   return String(sq).padStart(2, '0');
 }
 
-// Exact 8x8 lookup table matching reference image_580d38.png:
-// Playable squares satisfy (row + col) % 2 === 0.
-// Row 0: 32,31,30,29 | ... | Row 7: 04,03,02,01
 export const SQ_TO_RC: Readonly<Record<number, Readonly<{ row: number; col: number }>>> = {
   32: { row: 0, col: 0 }, 31: { row: 0, col: 2 }, 30: { row: 0, col: 4 }, 29: { row: 0, col: 6 },
   28: { row: 1, col: 1 }, 27: { row: 1, col: 3 }, 26: { row: 1, col: 5 }, 25: { row: 1, col: 7 },
@@ -139,16 +136,15 @@ export function opponentOf(color: PlayerColor): PlayerColor {
 }
 
 export function cloneBoard(board: BoardMap): BoardMap {
+  if (!board || typeof board !== 'object') return {};
   return { ...board };
 }
 
 export function createInitialBoard(): BoardMap {
   const board: BoardMap = {};
-  // White (Blancas) on top 3 playable rows: 21-32
   for (let sq = 21; sq <= 32; sq++) {
     board[sq] = 'w';
   }
-  // Black (Negras) on bottom 3 playable rows: 01-12
   for (let sq = 1; sq <= 12; sq++) {
     board[sq] = 'b';
   }
@@ -164,18 +160,24 @@ export function createInitialSnapshot(): GameSnapshot {
   };
 }
 
-export function formatMoveNotation(path: number[], isCapture: boolean, captureSep: '*' | 'x' = '*'): string {
+export function formatMoveNotation(
+  path: number[],
+  isCapture: boolean,
+  captureSep: '*' | 'x' = '*'
+): string {
+  const safePath = Array.isArray(path) ? path : [];
   const sep = isCapture ? captureSep : '-';
-  return path.map(formatSquare).join(sep);
+  return safePath.map(formatSquare).join(sep);
 }
 
-const ANNOTATION_REGEX = /^(!!|\?\?|\?!|!\?|\*\*|B=N|GB|GN|\+B|\+N|\+1|\+2|!|\?|T)(?=$|[\s,;()!?\*+\-])/;
+const ANNOTATION_REGEX =
+  /^(!!|\?\?|\?!|!\?|\*\*|B=N|GB|GN|\+B|\+N|\+1|\+2|!|\?|T)(?=$|[\s,;()!?\*+\-])/;
 
 export function parseBookMoveToken(raw: string): ParsedMoveToken | null {
+  if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  // Match the core move coordinate chain at the start (e.g. "22*13", "16*23*32", "09-13", "14x23")
   const coreMatch = trimmed.match(/^(\d{1,2}(?:\s*[*xX×\-]\s*\d{1,2})+)/);
   if (!coreMatch) return null;
 
@@ -193,7 +195,6 @@ export function parseBookMoveToken(raw: string): ParsedMoveToken | null {
   const path = parts.map((p) => Number.parseInt(p, 10));
   if (path.some((n) => !Number.isInteger(n) || n < 1 || n > 32)) return null;
 
-  // Parse trailing Westerveld annotations (e.g. "!!", "+B", "GB", "T", "**", "+1")
   const annotations: BookAnnotation[] = [];
   let rest = trimmed.slice(coreMatch[0].length);
   let guard = 0;
@@ -203,7 +204,6 @@ export function parseBookMoveToken(raw: string): ParsedMoveToken | null {
     if (!rest) break;
     const match = rest.match(ANNOTATION_REGEX);
     if (!match) {
-      // Skip unrecognized trailing delimiter/character gracefully
       rest = rest.slice(1);
       continue;
     }
@@ -222,7 +222,9 @@ export function parseBookMoveToken(raw: string): ParsedMoveToken | null {
   };
 }
 
-export function parseMoveNotation(notation: string): { path: number[]; isCapture: boolean; annotations: BookAnnotation[] } | null {
+export function parseMoveNotation(
+  notation: string
+): { path: number[]; isCapture: boolean; annotations: BookAnnotation[] } | null {
   const token = parseBookMoveToken(notation);
   if (!token) return null;
   return {
@@ -232,10 +234,17 @@ export function parseMoveNotation(notation: string): { path: number[]; isCapture
   };
 }
 
-export function formatRecordWithAnnotations(record: { notation: string; annotations?: BookAnnotation[] }): string {
+export function formatRecordWithAnnotations(record: {
+  notation: string;
+  annotations?: BookAnnotation[];
+}): string {
   if (!record.annotations || record.annotations.length === 0) return record.notation;
-  const symbolic = record.annotations.filter((a) => ['!', '!!', '?', '??', '?!', '!?', '**'].includes(a)).join('');
-  const evals = record.annotations.filter((a) => !['!', '!!', '?', '??', '?!', '!?', '**'].includes(a)).join(' ');
+  const symbolic = record.annotations
+    .filter((a) => ['!', '!!', '?', '??', '?!', '!?', '**'].includes(a))
+    .join('');
+  const evals = record.annotations
+    .filter((a) => !['!', '!!', '?', '??', '?!', '!?', '**'].includes(a))
+    .join(' ');
   return `${record.notation}${symbolic}${evals ? ` ${evals}` : ''}`;
 }
 
@@ -276,8 +285,7 @@ function generateManCaptures(
   const { row, col } = squareToCoord(startSq);
   let extended = false;
 
- // Regular men (peón) capture forward diagonally only
- for (const [dr, dc] of forwardDirs(color)) {
+  for (const [dr, dc] of forwardDirs(color)) {
     const midSq = coordToSquare(row + dr, col + dc);
     const landSq = coordToSquare(row + dr * 2, col + dc * 2);
     if (midSq === null || landSq === null) continue;
@@ -345,7 +353,6 @@ function generateKingCaptures(
 
       if (jumpedSq === null) {
         if (capturedSet.has(sq)) {
-          // Previously captured piece acts as obstacle until chain ends.
           break;
         }
         if (occupant !== undefined) {
@@ -359,7 +366,6 @@ function generateKingCaptures(
         if (capturedSet.has(sq) || occupant !== undefined) {
           break;
         }
-        // Valid landing square beyond jumped enemy piece
         extended = true;
         capturedSet.add(jumpedSq);
         generateKingCaptures(
@@ -395,6 +401,7 @@ function generateKingCaptures(
 }
 
 export function getLegalMoves(board: BoardMap, turn: PlayerColor): DamasMove[] {
+  if (!board || typeof board !== 'object') return [];
   const captureMoves: DamasMove[] = [];
   const quietMoves: DamasMove[] = [];
 
@@ -410,14 +417,12 @@ export function getLegalMoves(board: BoardMap, turn: PlayerColor): DamasMove[] {
   }
 
   if (captureMoves.length > 0) {
-    // Mandatory majority capture: enforce the maximum number of enemy pieces captured
     let maxCap = 0;
     for (const m of captureMoves) {
       if (m.captures.length > maxCap) maxCap = m.captures.length;
     }
     const maxCapMoves = captureMoves.filter((m) => m.captures.length === maxCap);
 
-    // Deduplicate identical paths if any
     const seen = new Set<string>();
     return maxCapMoves.filter((m) => {
       const key = m.path.join(',');
@@ -427,7 +432,6 @@ export function getLegalMoves(board: BoardMap, turn: PlayerColor): DamasMove[] {
     });
   }
 
-  // No captures available -> generate quiet moves
   for (const sq of ALL_SQUARES) {
     const piece = board[sq];
     if (!piece || pieceOwner(piece) !== turn) continue;
@@ -475,16 +479,19 @@ export function getLegalMoves(board: BoardMap, turn: PlayerColor): DamasMove[] {
 
 export function applyMove(board: BoardMap, move: DamasMove): BoardMap {
   const next = cloneBoard(board);
+  if (!move || typeof move.from !== 'number' || typeof move.to !== 'number') return next;
   const piece = next[move.from];
   if (!piece) return next;
 
   delete next[move.from];
-  for (const capSq of move.captures) {
-    delete next[capSq];
+  if (Array.isArray(move.captures)) {
+    for (const capSq of move.captures) {
+      delete next[capSq];
+    }
   }
 
   const owner = pieceOwner(piece);
-  const promoted = !isKing(piece) && (move.promoted || shouldPromote(owner, move.to));
+  const promoted = !isKing(piece) && (Boolean(move.promoted) || shouldPromote(owner, move.to));
   next[move.to] = promoted ? owner : piece;
   return next;
 }
@@ -494,7 +501,7 @@ export function findMatchingLegalMove(
   turn: PlayerColor,
   path: number[]
 ): DamasMove | null {
-  if (path.length < 2) return null;
+  if (!Array.isArray(path) || path.length < 2) return null;
   const legal = getLegalMoves(board, turn);
   const key = path.join(',');
   const exact = legal.find((m) => m.path.join(',') === key);
@@ -506,7 +513,10 @@ export function findMatchingLegalMove(
   return null;
 }
 
-export function evaluateWinner(board: BoardMap, nextTurn: PlayerColor): PlayerColor | 'DRAW' | null {
+export function evaluateWinner(
+  board: BoardMap,
+  nextTurn: PlayerColor
+): PlayerColor | 'DRAW' | null {
   const nextMoves = getLegalMoves(board, nextTurn);
   if (nextMoves.length === 0) {
     return opponentOf(nextTurn);
@@ -525,30 +535,38 @@ export function countPieces(board: BoardMap): {
   let blackMen = 0;
   let blackKings = 0;
 
-  for (const sq of ALL_SQUARES) {
-    const p = board[sq];
-    if (p === 'w') whiteMen++;
-    else if (p === 'W') whiteKings++;
-    else if (p === 'b') blackMen++;
-    else if (p === 'B') blackKings++;
+  if (board && typeof board === 'object') {
+    for (const sq of ALL_SQUARES) {
+      const p = board[sq];
+      if (p === 'w') whiteMen++;
+      else if (p === 'W') whiteKings++;
+      else if (p === 'b') blackMen++;
+      else if (p === 'B') blackKings++;
+    }
   }
 
   return { whiteMen, whiteKings, blackMen, blackKings };
 }
 
-export function validateGolpeJson(input: unknown): { golpe: GolpeRecord | null; error: string | null } {
+export function validateGolpeJson(
+  input: unknown
+): { golpe: GolpeRecord | null; error: string | null } {
   if (!input || typeof input !== 'object') {
     return { golpe: null, error: 'JSON must be an object.' };
   }
   const obj = input as Record<string, unknown>;
-  const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Custom Golpe';
+  const name =
+    typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Custom Golpe';
   const description = typeof obj.description === 'string' ? obj.description.trim() : undefined;
   const turn: PlayerColor =
     obj.turn === 'N' ? 'B' : obj.turn === 'B' || obj.turn === 'W' ? obj.turn : 'W';
   const rawBoard = obj.board;
 
   if (!rawBoard || typeof rawBoard !== 'object' || Array.isArray(rawBoard)) {
-    return { golpe: null, error: 'Missing valid "board" object mapping squares 1-32 to w/W/b/B.' };
+    return {
+      golpe: null,
+      error: 'Missing valid "board" object mapping squares 1-32 to w/W/b/B.',
+    };
   }
 
   const board: BoardMap = {};
@@ -558,13 +576,19 @@ export function validateGolpeJson(input: unknown): { golpe: GolpeRecord | null; 
       return { golpe: null, error: `Invalid square key "${k}". Use numbers 1-32.` };
     }
     if (v !== 'w' && v !== 'W' && v !== 'b' && v !== 'B') {
-      return { golpe: null, error: `Invalid piece "${String(v)}" at square ${sq}. Use w, W, b, or B.` };
+      return {
+        golpe: null,
+        error: `Invalid piece "${String(v)}" at square ${sq}. Use w, W, b, or B.`,
+      };
     }
     board[sq] = v;
   }
 
   const number =
-    typeof obj.number === 'number' && Number.isInteger(obj.number) && obj.number >= 1 && obj.number <= 100
+    typeof obj.number === 'number' &&
+    Number.isInteger(obj.number) &&
+    obj.number >= 1 &&
+    obj.number <= 100
       ? obj.number
       : undefined;
   const evaluation =
@@ -590,13 +614,13 @@ export function validateGolpeJson(input: unknown): { golpe: GolpeRecord | null; 
     if (typeof m !== 'string') {
       return {
         golpe: null,
-        error: 'Each entry in "moves" must be a notation string like "09-13", "22*13!", or "14x23".',
+        error:
+          'Each entry in "moves" must be a notation string like "09-13", "22*13!", or "14x23".',
       };
     }
     moves.push(m.trim());
   }
 
-  // Verify moves against Damas Españolas engine
   let simBoard = cloneBoard(board);
   let simTurn: PlayerColor = turn;
   for (let i = 0; i < moves.length; i++) {
@@ -638,7 +662,9 @@ export function validateGolpeJson(input: unknown): { golpe: GolpeRecord | null; 
       turn,
       board,
       moves,
-      tags: Array.isArray(obj.tags) ? obj.tags.filter((t): t is string => typeof t === 'string') : undefined,
+      tags: Array.isArray(obj.tags)
+        ? obj.tags.filter((t): t is string => typeof t === 'string')
+        : undefined,
     },
     error: null,
   };
@@ -664,12 +690,19 @@ export function buildReplayHistory(
       matched = legal.find((m) => m.from === parsed.path[0] && m.to === parsed.path[1]);
     }
     if (!matched) {
-      return { records, error: `Move ${i + 1} (${moves[i]}) is not legal in Damas Españolas.` };
+      return {
+        records,
+        error: `Move ${i + 1} (${moves[i]}) is not legal in Damas Españolas.`,
+      };
     }
     const boardAfter = applyMove(currentBoard, matched);
     records.push({
       ...matched,
-      notation: formatMoveNotation(matched.path, matched.captures.length > 0, parsed.separator === 'x' ? 'x' : '*'),
+      notation: formatMoveNotation(
+        matched.path,
+        matched.captures.length > 0,
+        parsed.separator === 'x' ? 'x' : '*'
+      ),
       annotations: parsed.annotations.length > 0 ? parsed.annotations : undefined,
       player: currentTurn,
       ply: i + 1,
