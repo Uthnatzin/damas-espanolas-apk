@@ -32,7 +32,15 @@ import {
   type RoomStatePayload,
 } from './lib/socket';
 
+import {
+  loadRecentRooms,
+  normalizeRoomCode,
+  saveRecentRoom,
+  shareRoom,
+} from './lib/roomStorage';
+
 function generateRoomCode(): string {
+
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
   for (let i = 0; i < 6; i++) {
@@ -108,6 +116,8 @@ export default function App() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
+  const [recentRooms, setRecentRooms] = useState<string[]>(() => loadRecentRooms());
+ 
   // golpes JSON state
   const [customGolpes, setCustomGolpes] = useState<GolpeRecord[]>(() => loadSavedGolpes());
   const [golpeJsonText, setGolpeJsonText] = useState(() => {
@@ -176,6 +186,8 @@ export default function App() {
     (payload: RoomStatePayload) => {
       versionRef.current = payload.version;
       setActiveRoomCode(payload.roomCode);
+      
+      setRecentRooms(saveRecentRoom(payload.roomCode));
       setIsLive(true);
       setIsConnecting(false);
       setRole(payload.yourRole);
@@ -580,10 +592,10 @@ export default function App() {
     }
   }, [roomInput]);
 
-  const handleCopyLink = useCallback(async () => {
+ const handleCopyLink = useCallback(async () => {
     const code =
       activeRoomCode ||
-      roomInput.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') ||
+      normalizeRoomCode(roomInput) ||
       generateRoomCode();
 
     if (!roomInput) setRoomInput(code);
@@ -592,14 +604,30 @@ export default function App() {
     url.searchParams.set('room', code);
     const link = url.toString();
 
-    try {
-      await navigator.clipboard.writeText(link);
+    const result = await shareRoom(code, link);
+    if (result === 'shared') {
+      flashNote(`Shared room ${code}`);
+    } else if (result === 'copied') {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 1800);
-    } catch {
-      flashNote(`Share link: ?room=${code}`);
     }
   }, [activeRoomCode, flashNote, roomInput]);
+
+  const handlePasteRoomCode = useCallback(async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      const match = text.match(/[?&]room=([A-Za-z0-9_-]+)/i);
+      const code = normalizeRoomCode(match ? match[1] : text);
+      if (!code) {
+        flashNote('Clipboard does not contain a valid room code.');
+        return;
+      }
+      setRoomInput(code);
+      flashNote(`Pasted room ${code}`);
+    } catch {
+      flashNote('Clipboard permission denied.');
+    }
+ }, [flashNote]);
 
   const handleReset = useCallback(() => {
     if (isLive) {
@@ -795,7 +823,28 @@ export default function App() {
             />
           </div>
         </header>
-
+{recentRooms.length > 0 && (
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-end gap-1.5 px-3 pt-2 sm:px-6">
+          <button
+            type="button"
+            onClick={handlePasteRoomCode}
+            className="rounded-md border border-slate-600 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            Paste Code
+          </button>
+          <span className="text-xs text-slate-400">Recent:</span>
+          {recentRooms.map((code) => (
+            <button
+              key={code}
+              type="button"
+              onClick={() => setRoomInput(code)}
+              className="rounded-md border border-slate-700 bg-slate-900/80 px-2 py-0.5 text-xs font-mono text-amber-300 hover:border-amber-500 hover:bg-slate-800"
+            >
+              {code}
+            </button>
+          ))}
+        </div>
+      )}
         {/* Main responsive layout: vertical stack on <=768px (full-width square board), 2-column on desktop */}
         <main className="grid w-full min-w-0 grid-cols-1 items-start gap-3 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <section className="flex w-full min-w-0 flex-col items-center gap-2">
