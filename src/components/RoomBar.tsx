@@ -25,24 +25,33 @@ interface RoomBarProps {
   blackOnline?: boolean;
   whiteName?: string | null;
   blackName?: string | null;
+  onlineCount?: number;
 }
 
 export function RoomBar({
+  roomInput: _roomInput,
+  onRoomInputChange: _onRoomInputChange,
+  onJoinRoom: _onJoinRoom,
   onLeaveRoom,
   onOpenLobby,
   onCopyLink,
+  onPasteRoomCode: _onPasteRoomCode,
+  onSelectRecentRoom: _onSelectRecentRoom,
+  recentRooms: _recentRooms,
   copiedLink,
   isLive,
   isConnecting,
   role,
   turn,
   watchers,
+  activeRoomCode: _activeRoomCode,
   unreadChatCount,
   onToggleChat,
   whiteOnline,
   blackOnline,
   whiteName,
   blackName,
+  onlineCount,
 }: RoomBarProps) {
   const resolvedWhiteOnline = whiteOnline ?? (isLive && role === 'W');
   const resolvedBlackOnline = blackOnline ?? (isLive && role === 'B');
@@ -149,35 +158,43 @@ export function RoomBar({
           <span className="font-semibold text-[#f8eedf]">{watchers}</span>
         </p>
 
-        {isLive && hasPresence && (
-          <div className="flex shrink-0 items-center gap-1.5 text-[10px] sm:text-[11px]">
-            <span
-              title={whiteName ? `အဖြူ (W): ${whiteName}` : 'အဖြူ (W)'}
-              aria-label={whiteName ? `White player ${whiteName}` : 'White player'}
-              className={
-                resolvedWhiteOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
-              }
-            >
-              {whiteName ? `${whiteName}:` : 'W:'}
-              {resolvedWhiteOnline ? '●' : '○'}
+        <div className="flex shrink-0 items-center gap-1.5 text-[10px] sm:text-[11px]">
+          {typeof onlineCount === 'number' && (
+            <span className="rounded bg-[#2b1c12] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+              {onlineCount} ဦး
             </span>
-            <span
-              title={blackName ? `အနက် (B): ${blackName}` : 'အနက် (B)'}
-              aria-label={blackName ? `Black player ${blackName}` : 'Black player'}
-              className={
-                resolvedBlackOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
-              }
-            >
-              {blackName ? `${blackName}:` : 'B:'}
-              {resolvedBlackOnline ? '●' : '○'}
-            </span>
-            <span
-              className={bothConnected ? 'font-semibold text-emerald-300' : 'text-amber-300'}
-            >
-              {bothConnected ? 'တွဲပြီး' : 'စောင့်နေ'}
-            </span>
-          </div>
-        )}
+          )}
+
+          {isLive && hasPresence && (
+            <>
+              <span
+                title={whiteName ? `အဖြူ (W): ${whiteName}` : 'အဖြူ (W)'}
+                aria-label={whiteName ? `White player ${whiteName}` : 'White player'}
+                className={
+                  resolvedWhiteOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
+                }
+              >
+                {whiteName ? `${whiteName}:` : 'W:'}
+                {resolvedWhiteOnline ? '●' : '○'}
+              </span>
+              <span
+                title={blackName ? `အနက် (B): ${blackName}` : 'အနက် (B)'}
+                aria-label={blackName ? `Black player ${blackName}` : 'Black player'}
+                className={
+                  resolvedBlackOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
+                }
+              >
+                {blackName ? `${blackName}:` : 'B:'}
+                {resolvedBlackOnline ? '●' : '○'}
+              </span>
+              <span
+                className={bothConnected ? 'font-semibold text-emerald-300' : 'text-amber-300'}
+              >
+                {bothConnected ? 'တွဲပြီး' : 'စောင့်နေ'}
+              </span>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
