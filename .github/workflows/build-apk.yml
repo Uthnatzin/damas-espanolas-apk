@@ -28,9 +28,10 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Install packages & build dist
+      - name: Install packages, type-check & build dist
         run: |
           npm install --legacy-peer-deps
+          npm run lint
           npm run build
 
       - name: Setup Capacitor & build Android project
@@ -39,7 +40,7 @@ jobs:
           cat << 'EOF' > capacitor.config.json
           {
             "appId": "com.damas.espanolas",
-            "appName": "Damas Espanolas",
+            "appName": "ကျားကွက်၃၂",
             "webDir": "dist",
             "server": {
               "url": "https://damas-espanolas-apk.onrender.com",
@@ -54,10 +55,14 @@ jobs:
 
       - name: Replace Android app icons from Icon.png
         run: |
+          if [ ! -f "Icon.png" ]; then
+            echo "Icon.png not found; skipping icon replacement"
+            exit 0
+          fi
           python3 -m pip install --quiet Pillow
           python3 -c '
           from PIL import Image
-          import glob, shutil, os
+          import glob, os
           src = Image.open("Icon.png").convert("RGBA")
           os.makedirs("android/app/src/main/res/mipmap-anydpi-v26", exist_ok=True)
           for f in glob.glob("android/app/src/main/res/mipmap-anydpi*/*"):
@@ -77,5 +82,5 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: damas-espanolas-debug-apk
+          name: kyar-kwet-32-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
