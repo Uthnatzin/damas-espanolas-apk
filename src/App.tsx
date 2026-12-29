@@ -140,7 +140,7 @@ export default function App() {
   const [playerName, setPlayerName] = useState<string>(() => loadSavedPlayerName());
   const [nameInput, setNameInput] = useState<string>(() => loadSavedPlayerName());
   const [editingName, setEditingName] = useState<boolean>(false);
-  const [lobbyOpen, setLobbyOpen] = useState<boolean>(() => !getInitialRoomFromUrl());
+  const [lobbyOpen, setLobbyOpen] = useState<boolean>(false);
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayerItem[]>([]);
   const [mySocketId, setMySocketId] = useState<string | null>(null);
   const [outgoingChallengeTo, setOutgoingChallengeTo] = useState<string | null>(null);
@@ -188,6 +188,14 @@ export default function App() {
   chatOpenRef.current = chatOpen;
   playerNameRef.current = playerName;
   startingTurnRef.current = startingTurn;
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current !== null) {
+        window.clearTimeout(noteTimerRef.current);
+      }
+    };
+  }, []);
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -697,7 +705,7 @@ export default function App() {
   const joinRoom = useCallback(
     (rawCode?: string, preferredRole?: PlayerColor) => {
       const code = normalizeRoomCode(rawCode ?? roomInput) || generateRoomCode();
-      const effectiveName = (playerNameRef.current || loadSavedPlayerName() || 'Player').trim();
+      const effectiveName = (playerNameRef.current || loadSavedPlayerName() || 'ကစားသမား').trim();
       if (!playerNameRef.current) {
         setPlayerName(effectiveName);
         setNameInput(effectiveName);
@@ -827,20 +835,23 @@ export default function App() {
     setOutgoingChallengeTo(null);
   }, [outgoingChallengeTo]);
 
-  const handleRespondChallenge = useCallback((accept: boolean) => {
-    if (!incomingChallenge) return;
-    const socket = socketRef.current;
-    if (socket?.connected) {
-      socket.emit('respond-challenge', {
-        challengerSocketId: incomingChallenge.challengerSocketId,
-        accept,
-      });
-    }
-    setIncomingChallenge(null);
-    if (!accept) {
-      flashNote('စိန်ခေါ်မှုကို ငြင်းပယ်လိုက်ပါပြီ။');
-    }
-  }, [flashNote, incomingChallenge]);
+  const handleRespondChallenge = useCallback(
+    (accept: boolean) => {
+      if (!incomingChallenge) return;
+      const socket = socketRef.current;
+      if (socket?.connected) {
+        socket.emit('respond-challenge', {
+          challengerSocketId: incomingChallenge.challengerSocketId,
+          accept,
+        });
+      }
+      setIncomingChallenge(null);
+      if (!accept) {
+        flashNote('စိန်ခေါ်မှုကို ငြင်းပယ်လိုက်ပါပြီ။');
+      }
+    },
+    [flashNote, incomingChallenge]
+  );
 
   const handleCopyLink = useCallback(async () => {
     const code = normalizeRoomCode(activeRoomCode || roomInput) || generateRoomCode();
@@ -1070,19 +1081,16 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [history.length, isPlayingReplay]);
 
-  const handleSendChat = useCallback(
-    (text: string) => {
-      const code = activeRoomRef.current;
-      const socket = socketRef.current;
-      if (!code || !socket?.connected) return;
-      socket.emit('chat-message', {
-        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        roomCode: code,
-        text,
-      });
-    },
-    []
-  );
+  const handleSendChat = useCallback((text: string) => {
+    const code = activeRoomRef.current;
+    const socket = socketRef.current;
+    if (!code || !socket?.connected) return;
+    socket.emit('chat-message', {
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      roomCode: code,
+      text,
+    });
+  }, []);
 
   const canReset = useMemo(() => {
     if (isLive) return role === 'W' || role === 'B';
@@ -1097,9 +1105,9 @@ export default function App() {
   return (
     <div
       lang="my"
-      className="mm-unicode min-h-dvh bg-[#140c07] text-[#f8eedf] selection:bg-amber-400/30"
+      className="mm-unicode min-h-dvh bg-[#140c07] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f8eedf] selection:bg-amber-400/30"
     >
-      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3 px-2.5 py-2.5 sm:px-4 sm:py-4">
+      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3 px-2.5 py-2 sm:px-4 sm:py-4">
         <RoomBar
           roomInput={roomInput}
           onRoomInputChange={setRoomInput}
