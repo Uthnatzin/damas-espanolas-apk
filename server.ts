@@ -3,6 +3,7 @@ import express from 'express';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import {
@@ -27,6 +28,22 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const CORS_ORIGIN = (process.env.CORS_ORIGIN || '*').trim() || '*';
 
 type RoomRole = PlayerColor | 'Watch';
+type LobbyStatus = 'idle' | 'playing';
+
+interface LobbyUser {
+  socketId: string;
+  sessionId: string;
+  name: string;
+  status: LobbyStatus;
+  roomCode: string | null;
+  updatedAt: number;
+}
+
+interface PendingChallenge {
+  challengerSocketId: string;
+  targetSocketId: string;
+  createdAt: number;
+}
 
 interface ChatMessagePayload {
   id: string;
@@ -54,6 +71,8 @@ interface RoomState {
 
 const rooms = new Map<string, RoomState>();
 const socketMeta = new Map<string, { roomCode: string; role: RoomRole; sessionId: string }>();
+const lobbyUsers = new Map<string, LobbyUser>();
+const pendingChallenges = new Map<string, PendingChallenge>(); // key: `${challengerId}->${targetId}`
 const chatRateLimit = new Map<string, number>();
 
 function sanitizeRoomCode(raw: unknown): string {
@@ -65,10 +84,56 @@ function sanitizeRoomCode(raw: unknown): string {
     .slice(0, 20);
 }
 
+function sanitizePlayerName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Player';
+  const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, 24);
+  return cleaned || 'Player';
+}
+
 function sanitizeMessageId(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
   const cleaned = raw.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
   return cleaned || fallback;
+}
+
+function createAutoRoomCode(): string {
+  const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `L${suffix}`;
+}
+
+function serializeLobby() {
+  return Array.from(lobbyUsers.values())
+    .sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'idle' ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    })
+    .map((u) => ({
+      socketId: u.socketId,
+      name: u.name,
+      status: u.status,
+      roomCode: u.roomCode,
+    }));
+}
+
+function broadcastLobby(io: SocketIOServer): void {
+  io.emit('lobby-update', { players: serializeLobby() });
+}
+
+function clearChallengesForSocket(socketId: string): void {
+  for (const [key, ch] of pendingChallenges.entries()) {
+    if (ch.challengerSocketId === socketId || ch.targetSocketId === socketId) {
+      pendingChallenges.delete(key);
+    }
+  }
+}
+
+function syncLobbyStatus(io: SocketIOServer, socketId: string, status: LobbyStatus, roomCode: string | null): void {
+  const existing = lobbyUsers.get(socketId);
+  if (!existing) return;
+  existing.status = status;
+  existing.roomCode = roomCode;
+  existing.updatedAt = Date.now();
+  broadcastLobby(io);
 }
 
 function getOrCreateRoom(code: string): RoomState {
@@ -145,6 +210,7 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
   const room = rooms.get(meta.roomCode);
   socket.leave(meta.roomCode);
   socketMeta.delete(socket.id);
+  syncLobbyStatus(io, socket.id, 'idle', null);
 
   if (!room) return;
 
@@ -190,13 +256,20 @@ function leaveCurrentRoom(io: SocketIOServer, socket: Socket): void {
   broadcastRoomState(io, room);
 }
 
-// Garbage collect abandoned empty rooms & stale rate-limit entries every 10 minutes
+// Garbage collect abandoned empty rooms, expired challenges & stale rate-limit entries
 setInterval(() => {
   const now = Date.now();
   const roomCutoff = now - 1000 * 60 * 30;
   for (const [code, room] of rooms.entries()) {
     if (totalParticipants(room) === 0 && room.updatedAt < roomCutoff) {
       rooms.delete(code);
+    }
+  }
+
+  const challengeCutoff = now - 1000 * 60 * 2;
+  for (const [key, ch] of pendingChallenges.entries()) {
+    if (ch.createdAt < challengeCutoff) {
+      pendingChallenges.delete(key);
     }
   }
 
@@ -213,7 +286,7 @@ async function bootstrap() {
   app.use(express.json({ limit: '64kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, rooms: rooms.size });
+    res.json({ ok: true, rooms: rooms.size, lobbyUsers: lobbyUsers.size });
   });
 
   const distCandidates = [
@@ -276,6 +349,151 @@ async function bootstrap() {
       broadcastRoomState(io, room);
     };
 
+    // --- LOBBY EVENTS ---
+    socket.on('lobby-join', (payload: unknown) => {
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
+      const name = sanitizePlayerName(data.name);
+      const sessionId =
+        typeof data.sessionId === 'string' && data.sessionId.trim()
+          ? data.sessionId.trim().slice(0, 64)
+          : socket.id;
+
+      const meta = socketMeta.get(socket.id);
+      lobbyUsers.set(socket.id, {
+        socketId: socket.id,
+        sessionId,
+        name,
+        status: meta ? 'playing' : 'idle',
+        roomCode: meta ? meta.roomCode : null,
+        updatedAt: Date.now(),
+      });
+
+      socket.emit('lobby-joined', { socketId: socket.id, name });
+      broadcastLobby(io);
+    });
+
+    socket.on('lobby-set-name', (payload: unknown) => {
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
+      const user = lobbyUsers.get(socket.id);
+      if (!user) return;
+      user.name = sanitizePlayerName(data.name);
+      user.updatedAt = Date.now();
+      broadcastLobby(io);
+    });
+
+    socket.on('challenge-player', (payload: unknown) => {
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
+      const targetSocketId = typeof data.targetSocketId === 'string' ? data.targetSocketId : '';
+      if (!targetSocketId || targetSocketId === socket.id) {
+        socket.emit('challenge-error', { reason: 'Invalid player selection.' });
+        return;
+      }
+
+      const challenger = lobbyUsers.get(socket.id);
+      const target = lobbyUsers.get(targetSocketId);
+      if (!challenger || !target) {
+        socket.emit('challenge-error', { reason: 'Player is no longer online.' });
+        return;
+      }
+      if (challenger.status !== 'idle') {
+        socket.emit('challenge-error', { reason: 'Finish or leave your current game first.' });
+        return;
+      }
+      if (target.status !== 'idle') {
+        socket.emit('challenge-error', { reason: `${target.name} is currently playing.` });
+        return;
+      }
+
+      const key = `${socket.id}->${targetSocketId}`;
+      pendingChallenges.set(key, {
+        challengerSocketId: socket.id,
+        targetSocketId,
+        createdAt: Date.now(),
+      });
+
+      io.to(targetSocketId).emit('challenge-received', {
+        challengerSocketId: socket.id,
+        challengerName: challenger.name,
+      });
+    });
+
+    socket.on('respond-challenge', (payload: unknown) => {
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
+      const challengerSocketId =
+        typeof data.challengerSocketId === 'string' ? data.challengerSocketId : '';
+      const accept = Boolean(data.accept);
+
+      const key = `${challengerSocketId}->${socket.id}`;
+      const challenge = pendingChallenges.get(key);
+      pendingChallenges.delete(key);
+
+      const challenger = lobbyUsers.get(challengerSocketId);
+      const target = lobbyUsers.get(socket.id);
+
+      if (!challenge || !challenger || !target) {
+        socket.emit('challenge-error', { reason: 'Challenge expired.' });
+        return;
+      }
+
+      if (!accept) {
+        io.to(challengerSocketId).emit('challenge-declined', {
+          bySocketId: socket.id,
+          byName: target.name,
+        });
+        return;
+      }
+
+      if (challenger.status !== 'idle' || target.status !== 'idle') {
+        socket.emit('challenge-error', { reason: 'One of the players is already in a game.' });
+        return;
+      }
+
+      let roomCode = createAutoRoomCode();
+      while (rooms.has(roomCode)) {
+        roomCode = createAutoRoomCode();
+      }
+      getOrCreateRoom(roomCode);
+
+      clearChallengesForSocket(challengerSocketId);
+      clearChallengesForSocket(socket.id);
+
+      challenger.status = 'playing';
+      challenger.roomCode = roomCode;
+      target.status = 'playing';
+      target.roomCode = roomCode;
+      broadcastLobby(io);
+
+      io.to(challengerSocketId).emit('challenge-matched', {
+        roomCode,
+        preferredRole: 'B',
+        opponentName: target.name,
+      });
+      io.to(socket.id).emit('challenge-matched', {
+        roomCode,
+        preferredRole: 'W',
+        opponentName: challenger.name,
+      });
+    });
+
+    socket.on('lobby-leave', () => {
+      clearChallengesForSocket(socket.id);
+      lobbyUsers.delete(socket.id);
+      broadcastLobby(io);
+    });
+
+    // --- ROOM EVENTS (EXISTING + LOBBY SYNC) ---
     socket.on('join-room', (payload: unknown) => {
       const data =
         typeof payload === 'object' && payload !== null
@@ -290,6 +508,17 @@ async function bootstrap() {
         typeof data.sessionId === 'string' && data.sessionId.trim()
           ? data.sessionId.trim().slice(0, 64)
           : socket.id;
+
+      if (!lobbyUsers.has(socket.id)) {
+        lobbyUsers.set(socket.id, {
+          socketId: socket.id,
+          sessionId,
+          name: sanitizePlayerName(data.name),
+          status: 'playing',
+          roomCode,
+          updatedAt: Date.now(),
+        });
+      }
 
       const existingMeta = socketMeta.get(socket.id);
       if (existingMeta && existingMeta.roomCode !== roomCode) {
@@ -330,6 +559,7 @@ async function bootstrap() {
 
       room.updatedAt = Date.now();
       socketMeta.set(socket.id, { roomCode, role, sessionId });
+      syncLobbyStatus(io, socket.id, 'playing', roomCode);
 
       const count = totalParticipants(room);
       const players = {
@@ -480,7 +710,10 @@ async function bootstrap() {
 
     socket.on('disconnect', () => {
       chatRateLimit.delete(socket.id);
+      clearChallengesForSocket(socket.id);
       leaveCurrentRoom(io, socket);
+      lobbyUsers.delete(socket.id);
+      broadcastLobby(io);
     });
   });
 
