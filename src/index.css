@@ -24,7 +24,7 @@
   html,
   body {
     min-height: 100dvh;
-    overflow-x: hidden;
+    overflow-x: clip;
     overflow-y: auto;
     overscroll-behavior-y: auto;
     -webkit-overflow-scrolling: touch;
@@ -57,7 +57,7 @@
 .mm-unicode,
 [lang="my"] {
   font-family: var(--font-myanmar-unicode);
-  line-height: 1.55;
+  line-height: 1.6;
   overflow-wrap: break-word;
 }
 
@@ -79,8 +79,8 @@
 /* Safe-area padding helper for Android Capacitor / notched phones */
 .damas-safe-shell {
   min-height: 100dvh;
-  padding-top: max(0.625rem, env(safe-area-inset-top));
-  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-bottom: max(1.75rem, env(safe-area-inset-bottom));
   padding-left: max(0.625rem, env(safe-area-inset-left));
   padding-right: max(0.625rem, env(safe-area-inset-right));
 }
@@ -88,7 +88,7 @@
 @media (min-width: 640px) {
   .damas-safe-shell {
     padding-top: max(1.25rem, env(safe-area-inset-top));
-    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+    padding-bottom: max(1.75rem, env(safe-area-inset-bottom));
     padding-left: max(1.5rem, env(safe-area-inset-left));
     padding-right: max(1.5rem, env(safe-area-inset-right));
   }
