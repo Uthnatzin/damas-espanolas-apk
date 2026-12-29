@@ -43,11 +43,13 @@ export interface RoomStatePayload {
 
 export interface OpponentMovePayload {
   roomCode: string;
-  move: MoveRecord;
+  move?: MoveRecord;
+  lastMove?: DamasMove | null;
   board: BoardMap;
   turn: PlayerColor;
   winner: PlayerColor | 'DRAW' | null;
-  player: PlayerColor;
+  player?: PlayerColor;
+  history?: MoveRecord[];
   version: number;
 }
 
@@ -70,12 +72,12 @@ export interface WatchersUpdatePayload {
 }
 
 export interface RoomChatPayload {
-  id?: string;
-  roomCode?: string;
+  id: string;
+  roomCode: string;
   senderRole: RoomRole | 'System';
   senderName?: string;
   text: string;
-  timestamp?: number;
+  timestamp: number;
   isSystem?: boolean;
 }
 
