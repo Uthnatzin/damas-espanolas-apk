@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '../App';
+import type { RoomRole } from '../lib/socket';
 import {
   ANNOTATION_LABELS,
   BOOK_ANNOTATIONS,
@@ -29,31 +30,32 @@ interface SidePanelProps {
   board: BoardMap;
   turn: PlayerColor;
   winner: PlayerColor | 'DRAW' | null;
-  hasMandatoryCapture: boolean;
-  isLive: boolean;
-  studyMode: boolean;
-  onToggleStudyMode: () => void;
-  flipped: boolean;
-  onFlip: () => void;
-  onReset: () => void;
-  canReset: boolean;
-  muted: boolean;
-  onToggleMute: () => void;
+  hasMandatoryCapture?: boolean;
   history: MoveRecord[];
   replayIndex: number;
-  onSetReplayIndex: (idx: number) => void;
   isPlayingReplay: boolean;
-  onTogglePlayReplay: () => void;
+  studyMode: boolean;
+  flipped: boolean;
+  muted: boolean;
+  isLive: boolean;
+  canReset: boolean;
   chatOpen: boolean;
   chatMessages: ChatMessage[];
   unreadChatCount?: number;
+  role?: RoomRole;
+  onToggleFlip: () => void;
+  onToggleMute: () => void;
+  onReset: () => void;
+  onToggleStudyMode: () => void;
+  onSelectReplayIndex: (idx: number) => void;
+  onTogglePlayReplay: () => void;
   onOpenChat: () => void;
   onCloseChat: () => void;
   onSendChat: (text: string) => void;
-  statusNote: string | null;
+  statusNote?: string | null;
 }
 
-const QUICK_REPLIES = ['GL HF', 'Nice move!', 'Wait a sec', 'Rematch?'];
+const QUICK_REPLIES = ['မင်္ဂလာပါ', 'ကောင်းလိုက်တာ', 'နောက်တစ်ပွဲ', 'ကျေးဇူးပါ'];
 
 function formatTime(ts: number): string {
   try {
@@ -67,24 +69,25 @@ export function SidePanel({
   board,
   turn,
   winner,
-  hasMandatoryCapture,
-  isLive,
-  studyMode,
-  onToggleStudyMode,
-  flipped,
-  onFlip,
-  onReset,
-  canReset,
-  muted,
-  onToggleMute,
+  hasMandatoryCapture = false,
   history,
   replayIndex,
-  onSetReplayIndex,
   isPlayingReplay,
-  onTogglePlayReplay,
+  studyMode,
+  flipped,
+  muted,
+  isLive,
+  canReset,
   chatOpen,
   chatMessages,
   unreadChatCount = 0,
+  role,
+  onToggleFlip,
+  onToggleMute,
+  onReset,
+  onToggleStudyMode,
+  onSelectReplayIndex,
+  onTogglePlayReplay,
   onOpenChat,
   onCloseChat,
   onSendChat,
@@ -153,7 +156,7 @@ export function SidePanel({
 
         <button
           type="button"
-          onClick={onFlip}
+          onClick={onToggleFlip}
           title={
             flipped
               ? 'Orientation: 01–04 top, 29–32 bottom'
@@ -198,12 +201,12 @@ export function SidePanel({
         <div className="font-medium text-[#2f241c]">
           {winner
             ? winner === 'DRAW'
-              ? 'Draw (T)'
-              : `${winner === 'W' ? 'GB · W' : 'GN · B'} wins`
+              ? 'သရေပွဲ'
+              : `${winner === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အနိုင်ရ`
             : hasMandatoryCapture
-              ? `Capture required (${turn})`
+              ? `အတင်းစားရန် (${turn})`
               : isLive
-                ? `Live · ${turn} to move`
+                ? `Live · ${turn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အလှည့်${role ? ` (${role})` : ''}`
                 : `${flipped ? '29–32 bottom' : '04–01 bottom'}`}
         </div>
       </div>
@@ -271,7 +274,7 @@ export function SidePanel({
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
-                onClick={() => onSetReplayIndex(0)}
+                onClick={() => onSelectReplayIndex(0)}
                 disabled={history.length === 0 || replayIndex === 0}
                 aria-label="First position"
                 className="inline-flex h-10 w-9 items-center justify-center rounded text-[#4a3c30] hover:bg-[#f0ebe2] active:bg-[#e5dccf] disabled:opacity-35 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
@@ -280,7 +283,7 @@ export function SidePanel({
               </button>
               <button
                 type="button"
-                onClick={() => onSetReplayIndex(Math.max(0, replayIndex - 1))}
+                onClick={() => onSelectReplayIndex(Math.max(0, replayIndex - 1))}
                 disabled={history.length === 0 || replayIndex === 0}
                 aria-label="Previous move"
                 className="inline-flex h-10 w-9 items-center justify-center rounded text-[#4a3c30] hover:bg-[#f0ebe2] active:bg-[#e5dccf] disabled:opacity-35 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
@@ -302,7 +305,7 @@ export function SidePanel({
               </button>
               <button
                 type="button"
-                onClick={() => onSetReplayIndex(Math.min(history.length, replayIndex + 1))}
+                onClick={() => onSelectReplayIndex(Math.min(history.length, replayIndex + 1))}
                 disabled={history.length === 0 || replayIndex >= history.length}
                 aria-label="Next move"
                 className="inline-flex h-10 w-9 items-center justify-center rounded text-[#4a3c30] hover:bg-[#f0ebe2] active:bg-[#e5dccf] disabled:opacity-35 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
@@ -311,7 +314,7 @@ export function SidePanel({
               </button>
               <button
                 type="button"
-                onClick={() => onSetReplayIndex(history.length)}
+                onClick={() => onSelectReplayIndex(history.length)}
                 disabled={history.length === 0 || replayIndex >= history.length}
                 aria-label="Latest move"
                 className="inline-flex h-10 w-9 items-center justify-center rounded text-[#4a3c30] hover:bg-[#f0ebe2] active:bg-[#e5dccf] disabled:opacity-35 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
@@ -365,7 +368,7 @@ export function SidePanel({
                     <button
                       key={`${ply}-${rec.notation}`}
                       type="button"
-                      onClick={() => onSetReplayIndex(ply)}
+                      onClick={() => onSelectReplayIndex(ply)}
                       title={
                         anns.length > 0
                           ? `${rec.notation} — ${anns.map((a) => `${a}: ${ANNOTATION_LABELS[a]}`).join('; ')}`
@@ -407,7 +410,7 @@ export function SidePanel({
           {!isLive ? (
             <div className="flex h-[260px] flex-col items-center justify-center gap-1 rounded-md border border-[#e3dbd0] bg-white px-4 text-center text-xs text-[#7c6d5e]">
               <p className="font-medium text-[#3b2e24]">Live room မချိတ်ရသေးပါ။</p>
-              <p>Room code ထည့်ပြီး ချိတ်ဆက်မှ စာတိုပို့လို့ ရပါမည်။</p>
+              <p>Lobby သို့မဟုတ် Room code နဲ့ ချိတ်ဆက်မှ စာတိုပို့လို့ ရပါမည်။</p>
             </div>
           ) : (
             <>
@@ -446,16 +449,19 @@ export function SidePanel({
                           </div>
                         );
                       }
+                      const senderLabel = msg.senderName
+                        ? `${msg.senderName} · ${msg.senderRole}`
+                        : msg.senderRole;
                       return (
                         <div
                           key={msg.id}
                           className="rounded-md border border-[#ece5da] bg-[#faf7f2] px-2.5 py-1.5 text-xs"
                         >
                           <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[#7c6d5e]">
-                            <span className="font-mono font-semibold text-[#342419]">
-                              {msg.senderRole}
+                            <span className="truncate font-semibold text-[#342419]">
+                              {senderLabel}
                             </span>
-                            <span className="font-mono tabular-nums">
+                            <span className="shrink-0 font-mono tabular-nums">
                               {formatTime(msg.timestamp)}
                             </span>
                           </div>
