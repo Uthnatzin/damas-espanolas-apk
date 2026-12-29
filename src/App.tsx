@@ -67,6 +67,7 @@ export interface GolpePreset {
 const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
 const PLAYER_NAME_KEY = 'damas_player_name_v1';
 const QUICK_CHATS = ['မင်္ဂလာပါ', 'ကောင်းလိုက်တာ', 'နောက်တစ်ပွဲ', 'ကျေးဇူးပါ'];
+const CHALLENGE_TIMEOUT_SEC = 30;
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -136,6 +137,7 @@ export default function App() {
   const [mySocketId, setMySocketId] = useState<string | null>(null);
   const [outgoingChallengeTo, setOutgoingChallengeTo] = useState<string | null>(null);
   const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallengePayload | null>(null);
+  const [challengeSecondsLeft, setChallengeSecondsLeft] = useState<number>(0);
   const [opponentName, setOpponentName] = useState<string | null>(null);
   const [seatNames, setSeatNames] = useState<{ B: string | null; W: string | null }>({
     B: null,
@@ -268,6 +270,30 @@ export default function App() {
     setSelectedSquare(null);
     setPendingPath([]);
   }, []);
+
+  useEffect(() => {
+    if (!outgoingChallengeTo && !incomingChallenge) {
+      setChallengeSecondsLeft(0);
+      return;
+    }
+    setChallengeSecondsLeft(CHALLENGE_TIMEOUT_SEC);
+    const id = window.setInterval(() => {
+      setChallengeSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          if (outgoingChallengeTo && socketRef.current?.connected) {
+            socketRef.current.emit('cancel-challenge', { targetSocketId: outgoingChallengeTo });
+          }
+          setOutgoingChallengeTo(null);
+          setIncomingChallenge(null);
+          flashNote('စိန်ခေါ်မှု အချိန်ကုန်သွားပါပြီ။');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [flashNote, incomingChallenge, outgoingChallengeTo]);
 
   useEffect(() => {
     if (getInitialRoomFromUrl()) return;
@@ -1013,7 +1039,7 @@ export default function App() {
     const targetSocketId = outgoingChallengeTo;
     setOutgoingChallengeTo(null);
     if (targetSocketId && socketRef.current?.connected) {
-      socket.current?.emit('cancel-challenge', { targetSocketId });
+      socketRef.current.emit('cancel-challenge', { targetSocketId });
     }
   }, [outgoingChallengeTo]);
 
@@ -1246,15 +1272,22 @@ export default function App() {
 
   const idleCount = lobbyPlayers.filter((p) => p.status === 'idle').length;
   const playingCount = lobbyPlayers.filter((p) => p.status === 'playing').length;
+  const isLobbyFocus = lobbyOpen && !isLive;
 
   return (
     <div lang="my" className="app-shell damas-safe-shell mm-unicode min-h-dvh w-full">
-      <header className="app-header mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2">
+      <header className="app-header mx-auto mb-3 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#d9a758]/25 bg-[#2a1a10]/85 px-3.5 py-2.5 shadow-lg backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold">Damas Españolas</h1>
+          <h1 className="font-display text-lg font-bold tracking-tight text-[#f8eedf] sm:text-xl">
+            Damas Españolas
+          </h1>
           <span
             className={`inline-block h-2.5 w-2.5 rounded-full ${
-              isLive ? 'bg-emerald-600' : isConnecting ? 'bg-amber-500' : 'bg-stone-400'
+              isLive
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
+                : isConnecting
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-[#8d7660]'
             }`}
             title={isLive ? 'ချိတ်ဆက်ထားသည်' : isConnecting ? 'ချိတ်ဆက်နေသည်' : 'Offline'}
           />
@@ -1266,39 +1299,48 @@ export default function App() {
                 setEditingName(true);
                 setLobbyOpen(true);
               }}
-              className="rounded bg-[#efe6d6] px-2 py-0.5 text-xs font-medium text-[#3b281b]"
+              className="brass-pill rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors hover:bg-[#d9a758]/20 cursor-pointer"
             >
               {playerName} (ပြင်ရန်)
             </button>
           )}
-          <span className="rounded bg-[#efe6d6] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
-            စတက်: {startingTurn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'}
-          </span>
+          {!isLobbyFocus && (
+            <span className="rounded-full border border-[#d9a758]/20 bg-[#3a2518] px-2.5 py-0.5 text-[11px] font-medium text-[#e4d2b8]">
+              စတက်: {startingTurn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'}
+            </span>
+          )}
           {opponentName && isLive && (
-            <span className="rounded bg-[#e8dcc8] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
+            <span className="rounded-full border border-[#d9a758]/20 bg-[#332116] px-2.5 py-0.5 text-[11px] font-medium text-[#f3dfb8]">
               ပြိုင်ဘက်: {opponentName}
             </span>
           )}
           {activeGolpeLabel && (
-            <span className="rounded bg-[#e8dcc8] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
+            <span className="rounded-full border border-[#d9a758]/20 bg-[#332116] px-2.5 py-0.5 text-[11px] font-medium text-[#f3dfb8]">
               {activeGolpeLabel}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3 text-sm">
+
+        <div className="flex items-center gap-1.5 rounded-lg border border-[#d9a758]/20 bg-[#1e130c] p-1 text-xs">
           <button
             type="button"
             onClick={handleSwitchToSolo}
-            className={
-              playMode === 'solo' && !isLive && !lobbyOpen ? 'font-semibold underline' : 'opacity-75'
-            }
+            className={`rounded-md px-3 py-1.5 font-semibold transition-all cursor-pointer ${
+              playMode === 'solo' && !isLive && !lobbyOpen
+                ? 'bg-[#d9a758] text-[#24170f] shadow-sm'
+                : 'text-[#cbb9a2] hover:text-[#f5ece0]'
+            }`}
           >
             Solo
           </button>
           <button
             type="button"
             onClick={handleEnterLobby}
-            className={lobbyOpen || isLive ? 'font-semibold underline' : 'opacity-75'}
+            className={`rounded-md px-3 py-1.5 font-semibold transition-all cursor-pointer ${
+              lobbyOpen || isLive
+                ? 'bg-[#d9a758] text-[#24170f] shadow-sm'
+                : 'text-[#cbb9a2] hover:text-[#f5ece0]'
+            }`}
           >
             Lobby ({lobbyPlayers.length})
           </button>
@@ -1306,28 +1348,40 @@ export default function App() {
       </header>
 
       {statusNote && (
-        <div className="mx-auto mb-2 w-full max-w-[1040px] rounded bg-[#fff7e6] px-3 py-1.5 text-sm text-[#5c3d1e]">
+        <div
+          className="mx-auto mb-3 w-full max-w-[1040px] rounded-lg border border-[#d9a758]/35 border-l-4 border-l-amber-400 bg-[#362317] px-3.5 py-2 text-xs font-medium text-[#f6e8cf] shadow-md sm:text-sm"
+          role="status"
+        >
           {statusNote}
         </div>
       )}
 
       {incomingChallenge && (
-        <div className="mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2 rounded border border-[#b88b4a] bg-[#fff4d6] px-3 py-2 text-sm text-[#3b281b]">
-          <span>
-            <strong>{incomingChallenge.challengerName}</strong> က စိန်ခေါ်နေပါသည်။
-          </span>
+        <div className="mx-auto mb-3 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-gradient-to-r from-[#4a2e14] to-[#342010] px-4 py-3 text-sm text-[#fff3dd] shadow-[0_0_24px_rgba(245,158,11,0.22)]">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-2.5 w-2.5 animate-ping rounded-full bg-amber-400" />
+            <span>
+              <strong className="text-amber-300">{incomingChallenge.challengerName}</strong> က
+              သင့်ကို စိန်ခေါ်နေပါသည်။
+            </span>
+            {challengeSecondsLeft > 0 && (
+              <span className="rounded-full border border-amber-400/40 bg-[#24150a] px-2 py-0.5 font-mono text-xs tabular-nums text-amber-300">
+                {challengeSecondsLeft}s
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => handleRespondChallenge(true)}
-              className="rounded bg-[#2f6f4e] px-3 py-1 font-medium text-white"
+              className="h-9 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition-transform hover:bg-emerald-500 active:scale-[0.98] cursor-pointer"
             >
               လက်ခံမယ်
             </button>
             <button
               type="button"
               onClick={() => handleRespondChallenge(false)}
-              className="rounded bg-[#8c3b3b] px-3 py-1 font-medium text-white"
+              className="h-9 rounded-lg bg-rose-700/90 px-4 text-xs font-semibold text-white transition-transform hover:bg-rose-600 active:scale-[0.98] cursor-pointer"
             >
               ငြင်းမယ်
             </button>
@@ -1336,27 +1390,31 @@ export default function App() {
       )}
 
       {displayedState.winner !== null && isLive && (
-        <div className="mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2 rounded border border-[#8c6d46] bg-[#f5ecdc] px-3 py-2 text-sm text-[#2b1d12]">
-          <span>
-            ပွဲပြီးပါပြီ —{' '}
-            {displayedState.winner === 'DRAW'
-              ? 'သရေပွဲ'
-              : displayedState.winner === 'W'
-                ? `အဖြူ (W) ${seatNames.W ? `(${seatNames.W})` : ''} အနိုင်ရသည်`
-                : `အနက် (B) ${seatNames.B ? `(${seatNames.B})` : ''} အနိုင်ရသည်`}
-          </span>
-          <div className="flex items-center gap-2">
+        <div className="teak-panel mx-auto mb-3 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-sm text-[#f7ecd9]">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-amber-300">
+              ပွဲပြီးဆုံးပါပြီ
+            </p>
+            <p className="mt-0.5 text-base font-semibold">
+              {displayedState.winner === 'DRAW'
+                ? 'သရေပွဲ (Draw)'
+                : displayedState.winner === 'W'
+                  ? `အဖြူ (W) ${seatNames.W ? `· ${seatNames.W}` : ''} အနိုင်ရသည်`
+                  : `အနက် (B) ${seatNames.B ? `· ${seatNames.B}` : ''} အနိုင်ရသည်`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleRematch}
-              className="rounded bg-[#2f6f4e] px-3 py-1 font-medium text-white"
+              className="h-10 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition-transform hover:bg-emerald-500 active:scale-[0.98] cursor-pointer"
             >
               Rematch (အရောင်လဲပြီး ထပ်ကစားမယ်)
             </button>
             <button
               type="button"
               onClick={handleEnterLobby}
-              className="rounded border border-[#3b281b] px-3 py-1 font-medium text-[#3b281b]"
+              className="h-10 rounded-lg border border-[#d9a758]/40 bg-[#2b1c12] px-4 text-xs font-semibold text-[#f3dfb8] transition-colors hover:bg-[#3b271a] cursor-pointer"
             >
               Lobby သို့ ပြန်သွားမယ်
             </button>
@@ -1364,37 +1422,47 @@ export default function App() {
         </div>
       )}
 
-      {lobbyOpen && !isLive ? (
-        <section className="mx-auto mb-3 w-full max-w-[1040px] rounded-lg border border-[#d6c7b2] bg-[#faf5ec] p-4 text-[#2b1d12]">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold">Online Lobby (Code မလိုပါ)</h2>
+      {isLobbyFocus ? (
+        <section className="teak-panel mx-auto mt-2 w-full max-w-[680px] rounded-2xl p-4 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-[#d9a758]/20 pb-3.5">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#f8eedf] sm:text-xl">
+                Online Lounge
+              </h2>
+              <p className="mt-0.5 text-xs text-[#cbb9a2]">
+                Code မလိုဘဲ လိုင်းပေါ်ရှိ ကစားသမားကို တိုက်ရိုက် စိန်ခေါ်နိုင်ပါသည်။
+              </p>
+            </div>
             <div className="flex items-center gap-2 text-xs">
-              <span>အားနေသူ: {idleCount}</span>
-              <span>•</span>
-              <span>ကစားနေသူ: {playingCount}</span>
+              <span className="brass-pill rounded-full px-2.5 py-1 font-medium">
+                အားနေသူ: {idleCount}
+              </span>
+              <span className="rounded-full border border-[#d9a758]/20 bg-[#24160e] px-2.5 py-1 text-[#cbb9a2]">
+                ကစားနေသူ: {playingCount}
+              </span>
               <button
                 type="button"
                 onClick={handleRefreshLobby}
-                className="rounded border border-[#c7b398] bg-white px-2 py-0.5 font-medium"
+                className="rounded-lg border border-[#d9a758]/30 bg-[#3a2518] px-2.5 py-1 font-medium text-[#f3dfb8] transition-colors hover:bg-[#493020] cursor-pointer"
               >
                 Refresh
               </button>
             </div>
           </div>
 
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row">
             <input
               type="text"
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
               placeholder="သင့်နာမည် ထည့်ပါ (ဥပမာ ကိုဇော်)"
-              className="min-w-[200px] flex-1 rounded border border-[#c7b398] bg-white px-3 py-1.5 text-sm"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-[#d9a758]/30 bg-[#1b110b] px-3.5 text-sm text-[#f8eedf] placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
             />
             {editingName ? (
               <button
                 type="button"
                 onClick={handleSaveEditedName}
-                className="rounded bg-[#2f6f4e] px-4 py-1.5 text-sm font-medium text-white"
+                className="h-11 shrink-0 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition-transform hover:bg-emerald-500 active:scale-[0.98] cursor-pointer"
               >
                 နာမည်သိမ်းမယ်
               </button>
@@ -1402,164 +1470,211 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleEnterLobby}
-                className="rounded bg-[#3b281b] px-4 py-1.5 text-sm font-medium text-white"
+                className="h-11 shrink-0 rounded-xl bg-gradient-to-b from-amber-500 to-amber-600 px-5 text-sm font-semibold text-[#23150b] shadow-md transition-transform hover:from-amber-400 hover:to-amber-500 active:scale-[0.98] cursor-pointer"
               >
                 Lobby ဝင်မယ်
               </button>
             )}
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {lobbyPlayers.filter((p) => p.socketId !== mySocketId).length === 0 ? (
-              <p className="text-sm opacity-75">
-                လိုင်းပေါ်မှာ အခြားသူ မရှိသေးပါ။ မိတ်ဆွေကို App ထဲ ဝင်ခိုင်းပါ။
-              </p>
+              <div className="rounded-xl border border-dashed border-[#d9a758]/25 bg-[#1e130c]/70 px-4 py-8 text-center">
+                <p className="text-sm font-medium text-[#e8d8c2]">
+                  လိုင်းပေါ်မှာ အခြားသူ မရှိသေးပါ။
+                </p>
+                <p className="mt-1 text-xs text-[#b59f87]">
+                  မိတ်ဆွေကို App ထဲ ဝင်ခိုင်းပြီး နာမည်ထည့်ခိုင်းပါ။
+                </p>
+              </div>
             ) : (
               lobbyPlayers
                 .filter((p) => p.socketId !== mySocketId)
                 .map((p) => (
                   <div
                     key={p.socketId}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#e3d7c6] bg-white px-3 py-2 text-sm"
+                    className="flex flex-col gap-2.5 rounded-xl border border-[#d9a758]/20 bg-[#23160e]/90 px-3.5 py-3 text-sm transition-colors hover:border-[#d9a758]/40 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="flex items-center gap-2">
-                      <span>{p.status === 'idle' ? '🟢' : '🟡'}</span>
-                      <span className="font-medium">{p.name}</span>
-                      <span className="text-xs opacity-70">
-                        {p.status === 'idle' ? 'အားနေသည်' : `ကစားနေသည် (${p.roomCode || ''})`}
-                      </span>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                          p.status === 'idle'
+                            ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]'
+                            : 'bg-amber-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold text-[#f8eedf]">{p.name}</div>
+                        <div className="truncate text-xs text-[#cbb9a2]">
+                          {p.status === 'idle'
+                            ? 'အားနေသည်'
+                            : `ကစားနေသည်${p.roomCode ? ` · ${p.roomCode}` : ''}`}
+                        </div>
+                      </div>
                     </div>
-                    {p.status === 'idle' ? (
-                      outgoingChallengeTo === p.socketId ? (
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs opacity-75">စောင့်နေသည်...</span>
+
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                      {p.status === 'idle' ? (
+                        outgoingChallengeTo === p.socketId ? (
+                          <>
+                            <span className="font-mono text-xs font-medium tabular-nums text-amber-300">
+                              စောင့်နေသည် ({challengeSecondsLeft}s)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleCancelChallenge}
+                              className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-rose-700/90 px-3.5 text-xs font-semibold text-white transition-transform hover:bg-rose-600 active:scale-[0.98] cursor-pointer"
+                            >
+                              ပယ်ဖျက်မယ်
+                            </button>
+                          </>
+                        ) : (
                           <button
                             type="button"
-                            onClick={handleCancelChallenge}
-                            className="rounded bg-[#8c3b3b] px-3 py-1 font-medium text-white"
+                            onClick={() => handleChallengePlayer(p.socketId)}
+                            className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[#d96b27] px-4 text-xs font-semibold text-white transition-transform hover:bg-[#ea7a32] active:scale-[0.98] cursor-pointer"
                           >
-                            ပယ်ဖျက်မယ်
+                            စိန်ခေါ်မယ်
                           </button>
-                        </div>
+                        )
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleChallengePlayer(p.socketId)}
-                          className="rounded bg-[#d96b27] px-3 py-1 font-medium text-white"
-                        >
-                          စိန်ခေါ်မယ်
-                        </button>
-                      )
-                    ) : (
-                      p.roomCode && (
-                        <button
-                          type="button"
-                          onClick={() => connectToRoomCode(p.roomCode!)}
-                          className="rounded border border-[#3b281b] px-3 py-1 font-medium text-[#3b281b]"
-                        >
-                          ကြည့်မယ်
-                        </button>
-                      )
-                    )}
+                        p.roomCode && (
+                          <button
+                            type="button"
+                            onClick={() => connectToRoomCode(p.roomCode!)}
+                            className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-[#d9a758]/40 bg-[#332116] px-4 text-xs font-semibold text-[#f3dfb8] transition-colors hover:bg-[#422c1e] cursor-pointer"
+                          >
+                            ကြည့်မယ်
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
                 ))
             )}
           </div>
         </section>
-      ) : null}
-
-      <div className="mx-auto w-full max-w-[1040px]">
-        <RoomBar
-          roomInput={roomInput}
-          onRoomInputChange={setRoomInput}
-          onJoinRoom={handleJoinRoom}
-          onLeaveRoom={handleSwitchToSolo}
-          onOpenLobby={handleEnterLobby}
-          onCopyLink={handleCopyLink}
-          onPasteRoomCode={handlePasteRoomCode}
-          onSelectRecentRoom={handleSelectRecentRoom}
-          recentRooms={recentRooms}
-          copiedLink={copiedLink}
-          isLive={isLive}
-          isConnecting={isConnecting}
-          role={role}
-          turn={displayedState.turn}
-          watchers={watchers}
-          activeRoomCode={activeRoomCode}
-          unreadChatCount={unreadChatCount}
-          onToggleChat={handleToggleChat}
-          whiteOnline={playersOnline.W}
-          blackOnline={playersOnline.B}
-          whiteName={seatNames.W}
-          blackName={seatNames.B}
-        />
-
-        {isLive && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#e3d7c6] bg-[#faf5ec] px-3 py-1.5 text-xs text-[#3b281b]">
-            <div>
-              <strong>B:</strong> {seatNames.B || (playersOnline.B ? 'ရှိသည်' : 'မရှိ')} •{' '}
-              <strong>W:</strong> {seatNames.W || (playersOnline.W ? 'ရှိသည်' : 'မရှိ')}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {QUICK_CHATS.map((phrase) => (
-                <button
-                  key={phrase}
-                  type="button"
-                  onClick={() => handleSendChat(phrase)}
-                  className="rounded border border-[#c7b398] bg-white px-2 py-0.5 font-medium"
-                >
-                  {phrase}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <main className="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <Board
-            board={displayedState.board}
-            flipped={flipped}
-            canInteract={canInteract}
-            selectedSquare={selectedSquare}
-            pendingPath={pendingPath}
-            legalMoves={legalMoves}
-            lastMove={displayedState.lastMove}
-            hasMandatoryCapture={hasMandatoryCapture}
-            activeAnimation={activeAnimation}
-            onAnimationEnd={handleAnimationEnd}
-            onSquareClick={handleSquareClick}
-          />
-
-          <SidePanel
-            board={displayedState.board}
-            turn={displayedState.turn}
-            winner={displayedState.winner}
-            hasMandatoryCapture={hasMandatoryCapture}
-            history={history}
-            replayIndex={replayIndex}
-            isPlayingReplay={isPlayingReplay}
-            studyMode={studyMode}
-            flipped={flipped}
-            muted={muted}
+      ) : (
+        <div className="mx-auto w-full max-w-[1040px]">
+          <RoomBar
+            roomInput={roomInput}
+            onRoomInputChange={setRoomInput}
+            onJoinRoom={handleJoinRoom}
+            onLeaveRoom={handleSwitchToSolo}
+            onOpenLobby={handleEnterLobby}
+            onCopyLink={handleCopyLink}
+            onPasteRoomCode={handlePasteRoomCode}
+            onSelectRecentRoom={handleSelectRecentRoom}
+            recentRooms={recentRooms}
+            copiedLink={copiedLink}
             isLive={isLive}
-            canReset={canReset}
-            chatOpen={chatOpen}
-            chatMessages={chatMessages}
-            unreadChatCount={unreadChatCount}
+            isConnecting={isConnecting}
             role={role}
-            onToggleFlip={() => setFlipped((f) => !f)}
-            onToggleMute={() => setMuted((m) => !m)}
-            onReset={handleReset}
-            onToggleStudyMode={handleToggleStudyMode}
-            onSelectReplayIndex={handleSelectReplayIndex}
-            onTogglePlayReplay={handleTogglePlayReplay}
-            onOpenChat={handleOpenChat}
-            onCloseChat={handleCloseChat}
-            onSendChat={handleSendChat}
-            statusNote={statusNote}
+            turn={displayedState.turn}
+            watchers={watchers}
+            activeRoomCode={activeRoomCode}
+            unreadChatCount={unreadChatCount}
+            onToggleChat={handleToggleChat}
+            whiteOnline={playersOnline.W}
+            blackOnline={playersOnline.B}
+            whiteName={seatNames.W}
+            blackName={seatNames.B}
           />
-        </main>
-      </div>
+
+          {isLive && (
+            <div className="teak-panel mt-2.5 flex flex-col gap-2.5 rounded-xl px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <div
+                  className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-all sm:flex-initial ${
+                    displayedState.turn === 'B' && displayedState.winner === null
+                      ? 'border-amber-400/70 bg-[#3f2919] ring-1 ring-amber-400/40'
+                      : 'border-[#d9a758]/15 bg-[#1e130c]/70 opacity-80'
+                  }`}
+                >
+                  <span className="h-3 w-3 shrink-0 rounded-full border border-[#d9a758]/50 bg-[#1c120b]" />
+                  <span className="truncate font-semibold text-[#f8eedf]">
+                    {seatNames.B || (playersOnline.B ? 'အနက် (B)' : 'စောင့်နေ...')}
+                  </span>
+                </div>
+
+                <span className="font-display text-xs font-bold text-amber-400/80">VS</span>
+
+                <div
+                  className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-all sm:flex-initial ${
+                    displayedState.turn === 'W' && displayedState.winner === null
+                      ? 'border-amber-400/70 bg-[#3f2919] ring-1 ring-amber-400/40'
+                      : 'border-[#d9a758]/15 bg-[#1e130c]/70 opacity-80'
+                  }`}
+                >
+                  <span className="h-3 w-3 shrink-0 rounded-full border border-[#b59e7d] bg-[#f5ecdc]" />
+                  <span className="truncate font-semibold text-[#f8eedf]">
+                    {seatNames.W || (playersOnline.W ? 'အဖြူ (W)' : 'စောင့်နေ...')}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {QUICK_CHATS.map((phrase) => (
+                  <button
+                    key={phrase}
+                    type="button"
+                    onClick={() => handleSendChat(phrase)}
+                    className="rounded-md border border-[#d9a758]/25 bg-[#24160e] px-2 py-1 text-[11px] font-medium text-[#e9d7bc] transition-colors hover:border-amber-400/50 hover:bg-[#332014] cursor-pointer"
+                  >
+                    {phrase}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <main className="mt-2.5 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <Board
+              board={displayedState.board}
+              flipped={flipped}
+              canInteract={canInteract}
+              selectedSquare={selectedSquare}
+              pendingPath={pendingPath}
+              legalMoves={legalMoves}
+              lastMove={displayedState.lastMove}
+              hasMandatoryCapture={hasMandatoryCapture}
+              activeAnimation={activeAnimation}
+              onAnimationEnd={handleAnimationEnd}
+              onSquareClick={handleSquareClick}
+            />
+
+            <SidePanel
+              board={displayedState.board}
+              turn={displayedState.turn}
+              winner={displayedState.winner}
+              hasMandatoryCapture={hasMandatoryCapture}
+              history={history}
+              replayIndex={replayIndex}
+              isPlayingReplay={isPlayingReplay}
+              studyMode={studyMode}
+              flipped={flipped}
+              muted={muted}
+              isLive={isLive}
+              canReset={canReset}
+              chatOpen={chatOpen}
+              chatMessages={chatMessages}
+              unreadChatCount={unreadChatCount}
+              role={role}
+              onToggleFlip={() => setFlipped((f) => !f)}
+              onToggleMute={() => setMuted((m) => !m)}
+              onReset={handleReset}
+              onToggleStudyMode={handleToggleStudyMode}
+              onSelectReplayIndex={handleSelectReplayIndex}
+              onTogglePlayReplay={handleTogglePlayReplay}
+              onOpenChat={handleOpenChat}
+              onCloseChat={handleCloseChat}
+              onSendChat={handleSendChat}
+              statusNote={statusNote}
+            />
+          </main>
+        </div>
+      )}
     </div>
   );
 }
