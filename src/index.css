@@ -10,6 +10,15 @@
 @layer base {
   :root {
     --font-myanmar-unicode: "Noto Sans Myanmar", "Myanmar Text", "Padauk", "Pyidaungsu", "Leelawadee UI", system-ui, -apple-system, sans-serif;
+    --teak-bg-top: #261810;
+    --teak-bg-bottom: #180f0a;
+    --teak-surface: #332116;
+    --teak-surface-elevated: #3d281b;
+    --teak-ink: #f5ece0;
+    --teak-ink-muted: #cbb9a2;
+    --brass-line: rgba(217, 167, 88, 0.28);
+    --brass-line-strong: rgba(232, 195, 122, 0.55);
+    --brass-glow: rgba(245, 158, 11, 0.42);
   }
 
   html,
@@ -25,8 +34,11 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #f3efe8;
-    color: #231c16;
+    background-color: var(--teak-bg-bottom);
+    background-image:
+      radial-gradient(ellipse 90% 55% at 50% -8%, rgba(166, 112, 54, 0.24), transparent 65%),
+      linear-gradient(180deg, var(--teak-bg-top) 0%, var(--teak-bg-bottom) 100%);
+    color: var(--teak-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
@@ -48,6 +60,21 @@
   line-height: 1.75;
   word-break: break-word;
   overflow-wrap: anywhere;
+}
+
+/* Teak & Brass reusable lounge surfaces */
+.teak-panel {
+  background: linear-gradient(165deg, rgba(58, 38, 25, 0.94) 0%, rgba(36, 23, 15, 0.96) 100%);
+  border: 1px solid var(--brass-line);
+  box-shadow:
+    0 14px 32px rgba(10, 6, 3, 0.38),
+    inset 0 1px 0 rgba(255, 236, 198, 0.12);
+}
+
+.brass-pill {
+  border: 1px solid var(--brass-line);
+  background: rgba(217, 167, 88, 0.12);
+  color: #f3dfb8;
 }
 
 /* Safe-area padding helper for Android Capacitor / notched phones */
@@ -98,31 +125,35 @@
 }
 
 .damas-piece--b {
-  background: radial-gradient(circle at 32% 28%, #4b3526, #23160e 72%);
-  border: 2px solid #120b07;
-  box-shadow: 0 4px 8px rgba(15, 10, 6, 0.35);
+  background: radial-gradient(circle at 32% 26%, #594130 0%, #2a1b12 62%, #140c07 100%);
+  border: 2px solid rgba(217, 167, 88, 0.34);
+  box-shadow:
+    0 5px 10px rgba(10, 6, 3, 0.48),
+    inset 0 1px 1px rgba(255, 224, 178, 0.16);
 }
 
 .damas-piece--w {
-  background: radial-gradient(circle at 32% 28%, #fffdf9, #e6dccb 76%);
-  border: 2px solid #bda88a;
-  box-shadow: 0 4px 8px rgba(15, 10, 6, 0.22);
+  background: radial-gradient(circle at 32% 26%, #ffffff 0%, #f3e8d4 66%, #d5c19e 100%);
+  border: 2px solid rgba(154, 118, 68, 0.55);
+  box-shadow:
+    0 5px 10px rgba(10, 6, 3, 0.32),
+    inset 0 1px 2px rgba(255, 255, 255, 0.85);
 }
 
-/* Subtle gold pulse for mandatory-capture origin pieces */
+/* Subtle brass pulse for mandatory-capture origin pieces */
 @keyframes damas-cap-pulse {
   0%,
   100% {
     box-shadow:
-      0 5px 10px rgba(15, 10, 6, 0.36),
+      0 5px 10px rgba(15, 10, 6, 0.42),
       0 0 0 2.5px #f59e0b,
-      0 0 0 5px rgba(245, 158, 11, 0.16);
+      0 0 0 5px rgba(245, 158, 11, 0.18);
   }
   50% {
     box-shadow:
-      0 6px 12px rgba(15, 10, 6, 0.4),
+      0 6px 14px rgba(15, 10, 6, 0.52),
       0 0 0 3px #fbbf24,
-      0 0 12px 3px rgba(245, 158, 11, 0.45);
+      0 0 14px 4px var(--brass-glow);
   }
 }
 
@@ -176,10 +207,10 @@
 }
 
 .damas-scroll::-webkit-scrollbar-thumb {
-  background: rgba(63, 46, 34, 0.22);
+  background: rgba(217, 167, 88, 0.28);
   border-radius: 9999px;
 }
 
 .damas-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(63, 46, 34, 0.36);
+  background: rgba(232, 195, 122, 0.48);
 }
