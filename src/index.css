@@ -11,7 +11,7 @@
   :root {
     --font-myanmar-unicode: "Noto Sans Myanmar", "Myanmar Text", "Padauk", "Pyidaungsu", "Leelawadee UI", system-ui, -apple-system, sans-serif;
     --teak-bg-top: #261810;
-    --teak-bg-bottom: #180f0a;
+    --teak-bg-bottom: #140c07;
     --teak-surface: #332116;
     --teak-surface-elevated: #3d281b;
     --teak-ink: #f5ece0;
@@ -53,13 +53,12 @@
   }
 }
 
-/* Force clean Myanmar Unicode rendering without breaking layout */
+/* Clean Myanmar Unicode rendering without breaking compact buttons */
 .mm-unicode,
 [lang="my"] {
   font-family: var(--font-myanmar-unicode);
-  line-height: 1.75;
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  line-height: 1.55;
+  overflow-wrap: break-word;
 }
 
 /* Teak & Brass reusable lounge surfaces */
@@ -97,7 +96,7 @@
 
 /* Board & piece sizing guards (allow vertical page scroll on touch) */
 .damas-board-wrap {
-  width: min(94vw, 600px);
+  max-width: min(100%, 600px);
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   touch-action: pan-y;
