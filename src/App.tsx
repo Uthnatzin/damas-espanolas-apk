@@ -67,6 +67,7 @@ export interface GolpePreset {
 const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
 const PLAYER_NAME_KEY = 'damas_player_name_v1';
 const CHALLENGE_TIMEOUT_SEC = 30;
+const QUICK_REPLIES = ['မင်္ဂလာပါ', 'ကောင်းလိုက်တာ', 'နောက်တစ်ပွဲ', 'ကျေးဇူးပါ'];
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -167,6 +168,7 @@ export default function App() {
   const [recentRooms, setRecentRooms] = useState<string[]>(() => loadRecentRooms());
 
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
@@ -182,6 +184,7 @@ export default function App() {
   const noteTimerRef = useRef<number | null>(null);
   const prevWatchersRef = useRef(0);
   const hasJoinedOnceRef = useRef(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   mutedRef.current = muted;
   activeRoomRef.current = activeRoomCode;
@@ -196,6 +199,18 @@ export default function App() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (chatOpen) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatOpen, chatMessages.length]);
+
+  useEffect(() => {
+    if (!isLive) {
+      setChatDraft('');
+    }
+  }, [isLive]);
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -765,6 +780,7 @@ export default function App() {
     setOutgoingChallengeTo(null);
     setIncomingChallenge(null);
     setChatOpen(false);
+    setChatDraft('');
     setChatMessages([]);
     setUnreadChatCount(0);
     setPlayMode('solo');
@@ -1085,10 +1101,12 @@ export default function App() {
     const code = activeRoomRef.current;
     const socket = socketRef.current;
     if (!code || !socket?.connected) return;
+    const clean = text.trim().slice(0, 300);
+    if (!clean) return;
     socket.emit('chat-message', {
       id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       roomCode: code,
-      text,
+      text: clean,
     });
   }, []);
 
@@ -1105,9 +1123,9 @@ export default function App() {
   return (
     <div
       lang="my"
-      className="mm-unicode min-h-dvh bg-[#140c07] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-[#f8eedf] selection:bg-amber-400/30"
+      className="damas-safe-shell mm-unicode min-h-dvh bg-[#140c07] text-[#f8eedf] selection:bg-amber-400/30"
     >
-      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3 px-2.5 py-2 sm:px-4 sm:py-4">
+      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3">
         <RoomBar
           roomInput={roomInput}
           onRoomInputChange={setRoomInput}
@@ -1346,6 +1364,126 @@ export default function App() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Chat Box (opens when top MessageSquare button is tapped) */}
+      {chatOpen && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[460px] px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[360px] sm:px-0 sm:pb-0"
+          role="dialog"
+          aria-label="Room chat"
+        >
+          <div className="teak-panel flex flex-col gap-2.5 rounded-2xl border border-[#d9a758]/40 p-3 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#d9a758]/20 pb-2">
+              <div className="min-w-0">
+                <h3 className="text-xs font-bold text-[#f8eedf]">အခန်းတွင်း စကားပြော</h3>
+                <p className="text-[10px] text-[#cbb9a2]">
+                  {isLive && activeRoomCode ? `Room #${activeRoomCode}` : 'အော့ဖ်လိုင်း'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChatOpen(false)}
+                className="rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+              >
+                ပိတ်မယ်
+              </button>
+            </div>
+
+            {!isLive ? (
+              <div className="flex h-44 flex-col items-center justify-center gap-1 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] px-4 text-center text-xs text-[#9e8973]">
+                <p className="font-medium text-[#f3dfb8]">Live room မချိတ်ရသေးပါ။</p>
+                <p>စုရပ် သို့မဟုတ် အခန်းကုဒ်နဲ့ ဝင်ပြီးမှ စာတိုပို့လို့ ရပါမည်။</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_REPLIES.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => handleSendChat(q)}
+                      className="rounded-md border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-[11px] font-medium text-[#e9d7bc] hover:border-amber-400/50 hover:bg-[#342116] cursor-pointer"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="damas-scroll flex h-48 flex-col gap-2 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2.5">
+                  {chatMessages.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-xs text-[#9e8973]">
+                      စာတို မရှိသေးပါ။
+                    </div>
+                  ) : (
+                    chatMessages.map((msg) => {
+                      const isSys =
+                        Boolean(msg.isSystem) || (msg.senderRole as string) === 'System';
+                      if (isSys) {
+                        return (
+                          <div
+                            key={msg.id}
+                            className="mx-auto rounded-full border border-amber-400/30 bg-[#362213] px-3 py-0.5 text-[10px] text-amber-200"
+                          >
+                            {msg.text}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          key={msg.id}
+                          className="rounded-lg border border-[#d9a758]/15 bg-[#26180f] px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[#b59f87]">
+                            <span className="truncate font-semibold text-amber-300">
+                              {msg.senderName
+                                ? `${msg.senderName} · ${msg.senderRole}`
+                                : msg.senderRole}
+                            </span>
+                            <span className="font-mono tabular-nums">
+                              {new Date(msg.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <p className="break-words text-[#f8eedf]">{msg.text}</p>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!chatDraft.trim()) return;
+                    handleSendChat(chatDraft);
+                    setChatDraft('');
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={chatDraft}
+                    onChange={(e) => setChatDraft(e.target.value)}
+                    placeholder="စာတိုရိုက်ပါ..."
+                    maxLength={300}
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-[#d9a758]/30 bg-[#1a100a] px-3 text-[16px] text-[#f8eedf] placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none sm:text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatDraft.trim()}
+                    className="h-10 shrink-0 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3.5 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                  >
+                    ပို့မယ်
+                  </button>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
