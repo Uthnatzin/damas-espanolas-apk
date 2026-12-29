@@ -86,7 +86,7 @@ const RECONCILE_GRACE_MS = 1000 * 60 * 2; // 2 minutes grace period on disconnec
 const rooms = new Map<string, RoomState>();
 const socketMeta = new Map<string, { roomCode: string; role: RoomRole; sessionId: string }>();
 const lobbyUsers = new Map<string, LobbyUser>();
-const pendingChallenges = new Map<string, PendingChallenge>(); // key: `${challengerId}->${targetId}`
+const pendingChallenges = new Map<string, PendingChallenge>();
 const chatRateLimit = new Map<string, number>();
 
 function sanitizeRoomCode(raw: unknown): string {
@@ -327,7 +327,6 @@ function leaveCurrentRoom(
   broadcastRoomState(io, room);
 }
 
-// Garbage collect abandoned empty rooms, expired holds, expired challenges & stale rate limits
 setInterval(() => {
   const now = Date.now();
   const roomCutoff = now - 1000 * 60 * 30;
@@ -523,13 +522,24 @@ async function bootstrap() {
         typeof payload === 'object' && payload !== null
           ? (payload as Record<string, unknown>)
           : {};
-      const user = lobbyUsers.get(socket.id);
-      if (!user) return;
       const cleanName = sanitizePlayerName(data.name);
-      user.name = cleanName;
-      user.updatedAt = Date.now();
-
       const meta = socketMeta.get(socket.id);
+      const existing = lobbyUsers.get(socket.id);
+
+      if (existing) {
+        existing.name = cleanName;
+        existing.updatedAt = Date.now();
+      } else {
+        lobbyUsers.set(socket.id, {
+          socketId: socket.id,
+          sessionId: meta?.sessionId ?? socket.id,
+          name: cleanName,
+          status: meta ? 'playing' : 'idle',
+          roomCode: meta ? meta.roomCode : null,
+          updatedAt: Date.now(),
+        });
+      }
+
       if (meta) {
         const room = rooms.get(meta.roomCode);
         if (room) {
@@ -664,7 +674,7 @@ async function bootstrap() {
       broadcastLobby(io);
     });
 
-    // --- ROOM EVENTS (EXISTING + LOBBY SYNC) ---
+    // --- ROOM EVENTS ---
     socket.on('join-room', (payload: unknown) => {
       const data =
         typeof payload === 'object' && payload !== null
@@ -675,6 +685,7 @@ async function bootstrap() {
         socket.emit('move-rejected', { reason: 'မှန်ကန်သော Room Code ထည့်ပါ။' });
         return;
       }
+
       const sessionId =
         typeof data.sessionId === 'string' && data.sessionId.trim()
           ? data.sessionId.trim().slice(0, 64)
@@ -686,117 +697,88 @@ async function bootstrap() {
       const preferredRole: PlayerColor | null =
         data.preferredRole === 'B' || data.preferredRole === 'W' ? data.preferredRole : null;
 
-      if (!lobbyUsers.has(socket.id)) {
-        lobbyUsers.set(socket.id, {
-          socketId: socket.id,
-          sessionId,
-          name: incomingName || 'ကစားသမား',
-          status: 'playing',
-          roomCode,
-          updatedAt: Date.now(),
-        });
-      } else if (incomingName) {
-        lobbyUsers.get(socket.id)!.name = incomingName;
+      const prevMeta = socketMeta.get(socket.id);
+      if (prevMeta && prevMeta.roomCode !== roomCode) {
+        leaveCurrentRoom(io, socket, { holdSeat: true });
       }
 
-      const displayName = incomingName || lobbyUsers.get(socket.id)?.name || 'ကစားသမား';
-
-      const existingMeta = socketMeta.get(socket.id);
-      if (existingMeta && existingMeta.roomCode !== roomCode) {
-        leaveCurrentRoom(io, socket);
-      }
+      const existingLobby = lobbyUsers.get(socket.id);
+      const effectiveName = incomingName ?? existingLobby?.name ?? 'Player';
+      lobbyUsers.set(socket.id, {
+        socketId: socket.id,
+        sessionId,
+        name: effectiveName,
+        status: 'playing',
+        roomCode,
+        updatedAt: Date.now(),
+      });
 
       const room = getOrCreateRoom(roomCode);
-      pruneExpiredSeatHolds(room);
-      const wasAlreadyInRoom =
-        room.seatB === socket.id || room.seatW === socket.id || room.watchers.has(socket.id);
+      const now = Date.now();
+      pruneExpiredSeatHolds(room, now);
 
-      socket.join(roomCode);
+      if (room.seatB === socket.id) room.seatB = null;
+      if (room.seatW === socket.id) room.seatW = null;
+      room.watchers.delete(socket.id);
 
-      let role: RoomRole = roleForSocket(room, socket.id);
-      if (role === 'Watch') {
-        room.watchers.delete(socket.id);
+      let assignedRole: RoomRole = 'Watch';
 
-        const holdB = room.seatHolds.get('B');
-        const holdW = room.seatHolds.get('W');
+      const heldB = room.seatHolds.get('B');
+      const heldW = room.seatHolds.get('W');
 
-        if (holdB && holdB.sessionId === sessionId && room.seatB === null) {
-          room.seatB = socket.id;
-          room.sessionB = sessionId;
-          room.nameB = displayName;
-          room.seatHolds.delete('B');
-          role = 'B';
-        } else if (holdW && holdW.sessionId === sessionId && room.seatW === null) {
-          room.seatW = socket.id;
-          room.sessionW = sessionId;
-          room.nameW = displayName;
-          room.seatHolds.delete('W');
-          role = 'W';
-        } else if (room.sessionB === sessionId && (room.seatB === null || room.seatB === socket.id)) {
-          room.seatB = socket.id;
-          room.sessionB = sessionId;
-          room.nameB = displayName;
-          role = 'B';
-        } else if (room.sessionW === sessionId && (room.seatW === null || room.seatW === socket.id)) {
-          room.seatW = socket.id;
-          room.sessionW = sessionId;
-          room.nameW = displayName;
-          role = 'W';
-        } else if (preferredRole === 'B' && room.seatB === null) {
-          room.seatB = socket.id;
-          room.sessionB = sessionId;
-          room.nameB = displayName;
-          role = 'B';
-        } else if (preferredRole === 'W' && room.seatW === null) {
-          room.seatW = socket.id;
-          room.sessionW = sessionId;
-          room.nameW = displayName;
-          role = 'W';
-        } else if (room.seatB === null) {
-          room.seatB = socket.id;
-          room.sessionB = sessionId;
-          room.nameB = displayName;
-          role = 'B';
-        } else if (room.seatW === null) {
-          room.seatW = socket.id;
-          room.sessionW = sessionId;
-          room.nameW = displayName;
-          role = 'W';
-        } else {
-          room.watchers.add(socket.id);
-          role = 'Watch';
-        }
+      if (heldB && heldB.sessionId === sessionId && !room.seatB) {
+        assignedRole = 'B';
+        room.seatB = socket.id;
+        room.sessionB = sessionId;
+        room.nameB = incomingName ?? heldB.name ?? effectiveName;
+        room.seatHolds.delete('B');
+      } else if (heldW && heldW.sessionId === sessionId && !room.seatW) {
+        assignedRole = 'W';
+        room.seatW = socket.id;
+        room.sessionW = sessionId;
+        room.nameW = incomingName ?? heldW.name ?? effectiveName;
+        room.seatHolds.delete('W');
+      } else if (room.sessionB === sessionId && !room.seatB) {
+        assignedRole = 'B';
+        room.seatB = socket.id;
+        room.nameB = incomingName ?? room.nameB ?? effectiveName;
+      } else if (room.sessionW === sessionId && !room.seatW) {
+        assignedRole = 'W';
+        room.seatW = socket.id;
+        room.nameW = incomingName ?? room.nameW ?? effectiveName;
+      } else if (preferredRole === 'B' && !room.seatB && !room.seatHolds.has('B')) {
+        assignedRole = 'B';
+        room.seatB = socket.id;
+        room.sessionB = sessionId;
+        room.nameB = effectiveName;
+      } else if (preferredRole === 'W' && !room.seatW && !room.seatHolds.has('W')) {
+        assignedRole = 'W';
+        room.seatW = socket.id;
+        room.sessionW = sessionId;
+        room.nameW = effectiveName;
+      } else if (!room.seatB && !room.seatHolds.has('B')) {
+        assignedRole = 'B';
+        room.seatB = socket.id;
+        room.sessionB = sessionId;
+        room.nameB = effectiveName;
+      } else if (!room.seatW && !room.seatHolds.has('W')) {
+        assignedRole = 'W';
+        room.seatW = socket.id;
+        room.sessionW = sessionId;
+        room.nameW = effectiveName;
       } else {
-        if (role === 'B') room.nameB = displayName;
-        if (role === 'W') room.nameW = displayName;
+        assignedRole = 'Watch';
+        room.watchers.add(socket.id);
       }
 
-      room.updatedAt = Date.now();
-      socketMeta.set(socket.id, { roomCode, role, sessionId });
-      syncLobbyStatus(io, socket.id, 'playing', roomCode);
+      room.updatedAt = now;
+      socket.join(roomCode);
+      socketMeta.set(socket.id, { roomCode, role: assignedRole, sessionId });
 
-      const count = totalParticipants(room);
-      const players = {
-        B: room.seatB !== null,
-        W: room.seatW !== null,
-      };
+      clearChallengesForSocket(socket.id);
+      broadcastLobby(io);
 
-      if (!wasAlreadyInRoom) {
-        const label = role === 'Watch' ? 'ကြည့်ရှုသူ' : `${displayName} (${role})`;
-        socket.to(room.code).emit('peer-joined', {
-          roomCode: room.code,
-          role,
-          label,
-          players,
-          watchers: count,
-        });
-        io.to(room.code).emit('watchers-update', {
-          roomCode: room.code,
-          watchers: count,
-          players,
-        });
-      }
-
+      socket.emit('room-joined', serializeRoomState(room, assignedRole));
       broadcastRoomState(io, room);
     });
 
@@ -806,29 +788,21 @@ async function bootstrap() {
 
     socket.on('make-move', (payload: unknown) => {
       const meta = socketMeta.get(socket.id);
-      if (!meta) {
-        socket.emit('move-rejected', { reason: 'အခန်းထဲ အရင်ဝင်ပါ။' });
-        return;
-      }
+      if (!meta) return;
       const room = rooms.get(meta.roomCode);
-      if (!room) {
-        socket.emit('move-rejected', { reason: 'အခန်း မရှိတော့ပါ။' });
-        return;
-      }
+      if (!room) return;
 
       const role = roleForSocket(room, socket.id);
       if (role === 'Watch') {
-        socket.emit('move-rejected', { reason: 'ကြည့်ရှုသူ (Watch) များ အကွက်ရွှေ့၍ မရပါ။' });
+        socket.emit('move-rejected', { reason: 'ကြည့်ရှုသူ (Watch) များ ရွှေ့ခွင့် မရှိပါ။' });
         return;
       }
       if (room.winner) {
-        socket.emit('move-rejected', { reason: 'ပွဲပြီးသွားပါပြီ။' });
+        socket.emit('move-rejected', { reason: 'ဤပွဲ ပြီးဆုံးသွားပါပြီ။' });
         return;
       }
       if (room.turn !== role) {
-        socket.emit('move-rejected', {
-          reason: `${room.turn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အလှည့် ဖြစ်ပါသည်။`,
-        });
+        socket.emit('move-rejected', { reason: 'သင့်အလှည့် မဟုတ်သေးပါ။' });
         return;
       }
 
@@ -836,112 +810,100 @@ async function bootstrap() {
         typeof payload === 'object' && payload !== null
           ? (payload as Record<string, unknown>)
           : {};
-      let movePath: number[] = [];
-      if (Array.isArray(data.path)) {
-        movePath = data.path.filter(
-          (n): n is number => Number.isInteger(n) && n >= 1 && n <= 32
-        );
-      } else if (Number.isInteger(data.from) && Number.isInteger(data.to)) {
-        movePath = [data.from as number, data.to as number];
-      }
-
-      const legalMove = findMatchingLegalMove(room.board, room.turn, movePath);
-      if (!legalMove) {
-        socket.emit('move-rejected', { reason: 'Damas Españolas စည်းမျဉ်းအရ တရားမဝင်သော ရွှေ့မှုဖြစ်ပါသည်။' });
-        socket.emit('room-state', serializeRoomState(room, role));
+      const candidate = data.move as DamasMove | undefined;
+      if (!candidate || typeof candidate.from !== 'number' || typeof candidate.to !== 'number') {
+        socket.emit('move-rejected', { reason: 'ရွှေ့ကွက် ပုံစံ မမှန်ကန်ပါ။' });
         return;
       }
 
-      const movingPlayer = room.turn;
+      const legalMove = findMatchingLegalMove(room.board, role, candidate);
+      if (!legalMove) {
+        socket.emit('move-rejected', { reason: 'တရားမဝင်သော ရွှေ့ကွက် ဖြစ်ပါသည်။' });
+        return;
+      }
+
       const nextBoard = applyMove(room.board, legalMove);
-      const nextTurn = opponentOf(movingPlayer);
+      const nextTurn = opponentOf(role);
       const winner = evaluateWinner(nextBoard, nextTurn);
+
       const record: MoveRecord = {
-        ...legalMove,
-        player: movingPlayer,
         ply: room.history.length + 1,
-        boardAfter: nextBoard,
+        player: role,
+        move: legalMove,
+        notation: `${legalMove.from}-${legalMove.to}`,
+        timestamp: Date.now(),
       };
 
       room.board = nextBoard;
-      room.turn = nextTurn;
-      room.winner = winner;
       room.lastMove = legalMove;
       room.history.push(record);
+      room.turn = nextTurn;
+      room.winner = winner;
       room.version += 1;
       room.updatedAt = Date.now();
-
-      socket.to(room.code).emit('opponent-move', {
-        roomCode: room.code,
-        move: record,
-        board: room.board,
-        turn: room.turn,
-        winner: room.winner,
-        player: movingPlayer,
-        version: room.version,
-      });
 
       broadcastRoomState(io, room);
     });
 
+    socket.on('reset-room', handleResetRoom);
+    socket.on('rematch', handleRematch);
+
     socket.on('chat-message', (payload: unknown) => {
       const meta = socketMeta.get(socket.id);
       if (!meta) return;
+      const room = rooms.get(meta.roomCode);
+      if (!room) return;
+
+      const now = Date.now();
+      const prevAt = chatRateLimit.get(socket.id) ?? 0;
+      if (now - prevAt < 350) return;
+      chatRateLimit.set(socket.id, now);
 
       const data =
         typeof payload === 'object' && payload !== null
           ? (payload as Record<string, unknown>)
           : {};
-      const requestedCode = sanitizeRoomCode(data.roomCode);
-      const roomCode = requestedCode || meta.roomCode;
-      if (roomCode !== meta.roomCode) return;
+      const rawText = typeof data.text === 'string' ? data.text.trim() : '';
+      if (!rawText) return;
 
-      const room = rooms.get(roomCode);
-      if (!room) return;
-
-      const text = typeof data.text === 'string' ? data.text.trim().slice(0, 300) : '';
-      if (!text) return;
-
-      const now = Date.now();
-      const prevAt = chatRateLimit.get(socket.id) ?? 0;
-      if (now - prevAt < 650) return;
-      chatRateLimit.set(socket.id, now);
-
-      const senderRole = roleForSocket(room, socket.id);
+      const role = roleForSocket(room, socket.id);
+      const lobbyUser = lobbyUsers.get(socket.id);
       const senderName =
-        lobbyUsers.get(socket.id)?.name ||
-        (senderRole === 'B' ? room.nameB : senderRole === 'W' ? room.nameW : 'ကြည့်ရှုသူ') ||
-        senderRole;
-      const fallbackId = `${now}-${Math.random().toString(36).slice(2, 8)}`;
+        lobbyUser?.name ||
+        (role === 'B' ? room.nameB : role === 'W' ? room.nameW : null) ||
+        (role === 'Watch' ? 'ကြည့်ရှုသူ' : `Player ${role}`);
+
       const msg: ChatMessagePayload = {
-        id: sanitizeMessageId(data.id, fallbackId),
+        id: sanitizeMessageId(data.id, `msg-${now}-${crypto.randomBytes(2).toString('hex')}`),
         roomCode: room.code,
-        senderRole,
+        senderRole: role,
         senderName,
-        text,
+        text: rawText.slice(0, 300),
         timestamp: now,
       };
 
-      room.updatedAt = now;
       io.to(room.code).emit('chat-message', msg);
     });
 
-    socket.on('reset-room', handleResetRoom);
-    socket.on('reset-game', handleResetRoom);
-    socket.on('rematch', handleRematch);
-
     socket.on('disconnect', () => {
-      chatRateLimit.delete(socket.id);
-      clearChallengesForSocket(socket.id);
       leaveCurrentRoom(io, socket, { holdSeat: true });
+      clearChallengesForSocket(socket.id);
       lobbyUsers.delete(socket.id);
+      chatRateLimit.delete(socket.id);
       broadcastLobby(io);
     });
   });
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Damas Españolas server running on http://localhost:${PORT}`);
+  httpServer.listen(PORT, () => {
+    console.log(`Damas Españolas server listening on port ${PORT}`);
   });
+
+  const shutdown = () => {
+    io.close();
+    httpServer.close(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 bootstrap().catch((err) => {
