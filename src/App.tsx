@@ -21,8 +21,13 @@ import {
 import {
   createDamasSocket,
   getSessionId,
+  type ChallengeMatchedPayload,
+  type IncomingChallengePayload,
+  type LobbyPlayerItem,
   type MoveRejectedPayload,
   type OpponentMovePayload,
+  type PeerPresencePayload,
+  type RoomChatPayload,
   type RoomRole,
   type RoomStatePayload,
 } from './lib/socket';
@@ -57,26 +62,6 @@ export interface GolpePreset {
     side?: 'B' | 'W';
     isBlunder?: boolean;
   }>;
-}
-
-interface PeerEventPayload {
-  roomCode?: string;
-  role?: RoomRole;
-  players?: { B: boolean; W: boolean };
-  watchers?: number;
-  label?: string;
-}
-
-interface LobbyPlayerItem {
-  socketId: string;
-  name: string;
-  status: 'idle' | 'playing';
-  roomCode: string | null;
-}
-
-interface IncomingChallenge {
-  challengerSocketId: string;
-  challengerName: string;
 }
 
 const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
@@ -141,7 +126,7 @@ export default function App() {
   const [studyMode, setStudyMode] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
   const [isPlayingReplay, setIsPlayingReplay] = useState(false);
-  const [activeGolpeLabel, setActiveGolpeLabel] = useState<string | null>(null);
+  const [activeGolpeLabel] = useState<string | null>(null);
 
   const [playerName, setPlayerName] = useState<string>(() => loadSavedPlayerName());
   const [nameInput, setNameInput] = useState<string>(() => loadSavedPlayerName());
@@ -150,7 +135,7 @@ export default function App() {
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayerItem[]>([]);
   const [mySocketId, setMySocketId] = useState<string | null>(null);
   const [outgoingChallengeTo, setOutgoingChallengeTo] = useState<string | null>(null);
-  const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallenge | null>(null);
+  const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallengePayload | null>(null);
   const [opponentName, setOpponentName] = useState<string | null>(null);
   const [seatNames, setSeatNames] = useState<{ B: string | null; W: string | null }>({
     B: null,
@@ -295,7 +280,6 @@ export default function App() {
         startingTurn?: PlayerColor;
         winner?: PlayerColor | 'DRAW' | null;
         history?: MoveRecord[];
-        activeGolpeLabel?: string | null;
       };
       if (saved.board && Object.keys(saved.board).length > 0) {
         const safeHistory = Array.isArray(saved.history)
@@ -318,7 +302,6 @@ export default function App() {
         setWinner(saved.winner ?? null);
         setHistory(safeHistory);
         setReplayIndex(safeHistory.length);
-        setActiveGolpeLabel(saved.activeGolpeLabel ?? null);
       }
     } catch {
       // Ignore malformed cache
@@ -336,21 +319,15 @@ export default function App() {
           startingTurn,
           winner,
           history,
-          activeGolpeLabel,
         })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [activeGolpeLabel, board, history, isLive, playMode, startingTurn, turn, winner]);
+  }, [board, history, isLive, playMode, startingTurn, turn, winner]);
 
   const applyRoomState = useCallback(
-    (
-      payload: RoomStatePayload & {
-        startingTurn?: PlayerColor;
-        names?: { B?: string | null; W?: string | null };
-      }
-    ) => {
+    (payload: RoomStatePayload) => {
       versionRef.current = payload.version;
       const starter: PlayerColor = payload.startingTurn === 'B' ? 'B' : 'W';
       setStartingTurn(starter);
@@ -381,7 +358,6 @@ export default function App() {
       setReplayIndex(Array.isArray(payload.history) ? payload.history.length : 0);
       setIsPlayingReplay(false);
       setStudyMode(false);
-      setActiveGolpeLabel(null);
       setActiveAnimation(null);
       setUnreadChatCount(0);
       clearSelection();
@@ -448,7 +424,7 @@ export default function App() {
       }
     };
 
-    const handleChallengeReceived = (payload?: IncomingChallenge) => {
+    const handleChallengeReceived = (payload?: IncomingChallengePayload) => {
       if (!payload?.challengerSocketId) return;
       setIncomingChallenge({
         challengerSocketId: payload.challengerSocketId,
@@ -474,11 +450,7 @@ export default function App() {
       flashNote(payload?.reason || 'စိန်ခေါ်မှု မအောင်မြင်ပါ။');
     };
 
-    const handleChallengeMatched = (payload?: {
-      roomCode?: string;
-      preferredRole?: PlayerColor;
-      opponentName?: string;
-    }) => {
+    const handleChallengeMatched = (payload?: ChallengeMatchedPayload) => {
       setOutgoingChallengeTo(null);
       setIncomingChallenge(null);
       const code = normalizeRoomCode(payload?.roomCode || '');
@@ -507,12 +479,7 @@ export default function App() {
       });
     };
 
-    const handleRoomState = (
-      payload: RoomStatePayload & {
-        startingTurn?: PlayerColor;
-        names?: { B?: string | null; W?: string | null };
-      }
-    ) => {
+    const handleRoomState = (payload: RoomStatePayload) => {
       const hadPrev = hasJoinedOnceRef.current && activeRoomRef.current === payload.roomCode;
       const prevW = prevWatchersRef.current;
 
@@ -540,7 +507,7 @@ export default function App() {
       }
     };
 
-    const handlePeerJoined = (payload?: PeerEventPayload) => {
+    const handlePeerJoined = (payload?: PeerPresencePayload) => {
       if (payload?.players) setPlayersOnline(payload.players);
       if (typeof payload?.watchers === 'number') {
         prevWatchersRef.current = payload.watchers;
@@ -552,7 +519,7 @@ export default function App() {
       playAlertCue('join');
     };
 
-    const handlePeerLeft = (payload?: PeerEventPayload) => {
+    const handlePeerLeft = (payload?: PeerPresencePayload) => {
       if (payload?.players) setPlayersOnline(payload.players);
       if (typeof payload?.watchers === 'number') {
         prevWatchersRef.current = payload.watchers;
@@ -564,7 +531,7 @@ export default function App() {
       playAlertCue('leave');
     };
 
-    const handleWatchersUpdate = (payload?: PeerEventPayload) => {
+    const handleWatchersUpdate = (payload?: PeerPresencePayload) => {
       if (payload?.players) setPlayersOnline(payload.players);
       if (typeof payload?.watchers !== 'number') return;
       const prev = prevWatchersRef.current;
@@ -604,20 +571,19 @@ export default function App() {
       clearSelection();
     };
 
-    const handleChatMessage = (
-      raw: Partial<ChatMessage> & { text?: string; senderName?: string }
-    ) => {
+    const handleChatMessage = (raw: RoomChatPayload) => {
       const text = (raw.text || '').trim().slice(0, 300);
       if (!text) return;
       const senderRole: RoomRole =
         raw.senderRole === 'B' || raw.senderRole === 'W' ? raw.senderRole : 'Watch';
+      const isSys = Boolean(raw.isSystem) || raw.senderRole === 'System';
       const msg: ChatMessage = {
         id: raw.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         senderRole,
-        senderName: raw.senderName,
+        senderName: raw.senderName || (isSys ? 'စနစ်' : undefined),
         text,
         timestamp: raw.timestamp || Date.now(),
-        isSystem: Boolean(raw.isSystem),
+        isSystem: isSys,
       };
       setChatMessages((prev) => {
         if (prev.some((m) => m.id === msg.id)) return prev;
@@ -731,14 +697,13 @@ export default function App() {
     [displayedState.board, displayedState.turn]
   );
 
-  const { hasMandatoryCapture } = useMemo(() => {
-    let maxCap = 0;
+  const hasMandatoryCapture = useMemo(() => {
     for (const m of legalMoves) {
-      if (Array.isArray(m.captures) && m.captures.length > maxCap) {
-        maxCap = m.captures.length;
+      if (Array.isArray(m.captures) && m.captures.length > 0) {
+        return true;
       }
     }
-    return { hasMandatoryCapture: maxCap > 0 };
+    return false;
   }, [legalMoves]);
 
   const canInteract = useMemo(() => {
@@ -1048,7 +1013,7 @@ export default function App() {
     const targetSocketId = outgoingChallengeTo;
     setOutgoingChallengeTo(null);
     if (targetSocketId && socketRef.current?.connected) {
-      socketRef.current.emit('cancel-challenge', { targetSocketId });
+      socket.current?.emit('cancel-challenge', { targetSocketId });
     }
   }, [outgoingChallengeTo]);
 
@@ -1190,7 +1155,6 @@ export default function App() {
     setReplayIndex(0);
     setIsPlayingReplay(false);
     setStudyMode(false);
-    setActiveGolpeLabel(null);
     setActiveAnimation(null);
     clearSelection();
     flashNote(
@@ -1510,6 +1474,7 @@ export default function App() {
           onRoomInputChange={setRoomInput}
           onJoinRoom={handleJoinRoom}
           onLeaveRoom={handleSwitchToSolo}
+          onOpenLobby={handleEnterLobby}
           onCopyLink={handleCopyLink}
           onPasteRoomCode={handlePasteRoomCode}
           onSelectRecentRoom={handleSelectRecentRoom}
@@ -1525,6 +1490,8 @@ export default function App() {
           onToggleChat={handleToggleChat}
           whiteOnline={playersOnline.W}
           blackOnline={playersOnline.B}
+          whiteName={seatNames.W}
+          blackName={seatNames.B}
         />
 
         {isLive && (
@@ -1551,23 +1518,23 @@ export default function App() {
         <main className="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
           <Board
             board={displayedState.board}
-            turn={displayedState.turn}
-            winner={displayedState.winner}
-            lastMove={displayedState.lastMove}
+            flipped={flipped}
+            canInteract={canInteract}
             selectedSquare={selectedSquare}
             pendingPath={pendingPath}
             legalMoves={legalMoves}
-            flipped={flipped}
-            canInteract={canInteract}
+            lastMove={displayedState.lastMove}
+            hasMandatoryCapture={hasMandatoryCapture}
             activeAnimation={activeAnimation}
-            onSquareClick={handleSquareClick}
             onAnimationEnd={handleAnimationEnd}
+            onSquareClick={handleSquareClick}
           />
 
           <SidePanel
             board={displayedState.board}
             turn={displayedState.turn}
             winner={displayedState.winner}
+            hasMandatoryCapture={hasMandatoryCapture}
             history={history}
             replayIndex={replayIndex}
             isPlayingReplay={isPlayingReplay}
@@ -1578,6 +1545,7 @@ export default function App() {
             canReset={canReset}
             chatOpen={chatOpen}
             chatMessages={chatMessages}
+            unreadChatCount={unreadChatCount}
             role={role}
             onToggleFlip={() => setFlipped((f) => !f)}
             onToggleMute={() => setMuted((m) => !m)}
@@ -1588,6 +1556,7 @@ export default function App() {
             onOpenChat={handleOpenChat}
             onCloseChat={handleCloseChat}
             onSendChat={handleSendChat}
+            statusNote={statusNote}
           />
         </main>
       </div>
