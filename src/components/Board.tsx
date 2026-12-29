@@ -50,38 +50,38 @@ function PieceDisc({
   const king = isKing(piece);
 
   const shadow = selected
-    ? '0 10px 18px rgba(15, 10, 6, 0.44), 0 0 0 3px #f59e0b, 0 0 14px 2px rgba(245, 158, 11, 0.5)'
+    ? '0 12px 22px rgba(8, 5, 2, 0.62), 0 0 0 3px #fbbf24, 0 0 16px 3px rgba(245, 158, 11, 0.58)'
     : mustCapture
       ? undefined
       : movable
-        ? '0 4px 8px rgba(15, 10, 6, 0.34), 0 0 0 2px rgba(245, 158, 11, 0.9), 0 0 8px rgba(245, 158, 11, 0.25)'
+        ? '0 5px 10px rgba(8, 5, 2, 0.52), 0 0 0 2px rgba(245, 158, 11, 0.88), 0 0 10px rgba(245, 158, 11, 0.3)'
         : isWhite
-          ? '0 4px 7px rgba(38, 25, 14, 0.32), 0 0 0 1.25px rgba(120, 95, 68, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.65)'
-          : '0 4px 8px rgba(15, 10, 6, 0.42), 0 0 0 1px rgba(20, 15, 12, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.22)';
+          ? '0 5px 10px rgba(10, 6, 3, 0.42), 0 0 0 1.5px rgba(166, 124, 68, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.85)'
+          : '0 5px 11px rgba(8, 5, 2, 0.58), 0 0 0 1.5px rgba(217, 167, 88, 0.36), inset 0 1px 1px rgba(255, 224, 178, 0.22)';
 
   return (
     <div
       className={`damas-piece ${isWhite ? 'damas-piece--w' : 'damas-piece--b'} relative flex h-[78%] w-[78%] items-center justify-center rounded-full transition-transform duration-150 ${
         selected ? 'scale-105 -translate-y-0.5' : ''
       } ${mustCapture && !selected ? 'damas-must-capture' : ''} ${
-        dimmed ? 'opacity-55' : ''
+        dimmed ? 'opacity-45' : ''
       }`}
       style={{
         background: isWhite
-          ? 'radial-gradient(circle at 34% 28%, #ffffff 0%, #f4ecdd 54%, #d3c2a4 100%)'
-          : 'radial-gradient(circle at 34% 28%, #4b433d 0%, #241e1a 52%, #110d0b 100%)',
+          ? 'radial-gradient(circle at 32% 26%, #ffffff 0%, #f3e7d2 56%, #d2bc98 100%)'
+          : 'radial-gradient(circle at 32% 26%, #594130 0%, #2a1b12 58%, #120a06 100%)',
         boxShadow: shadow,
       }}
     >
       <div
         className={`flex h-[70%] w-[70%] items-center justify-center rounded-full border ${
-          isWhite ? 'border-[#b9a382]/60' : 'border-[#6b5d52]/55'
+          isWhite ? 'border-[#b69b74]/70' : 'border-[#d9a758]/35'
         }`}
       >
         {king ? (
           <svg
             viewBox="0 0 24 24"
-            className={`h-[68%] w-[68%] ${isWhite ? 'text-[#8c5a18]' : 'text-[#e8c37a]'}`}
+            className={`h-[68%] w-[68%] ${isWhite ? 'text-[#8b5514]' : 'text-[#f2cb7d]'}`}
             fill="currentColor"
             aria-hidden="true"
           >
@@ -90,7 +90,7 @@ function PieceDisc({
         ) : (
           <div
             className={`h-[52%] w-[52%] rounded-full border ${
-              isWhite ? 'border-[#c8b393]/45' : 'border-[#574a40]/45'
+              isWhite ? 'border-[#c3aa85]/55' : 'border-[#d9a758]/25'
             }`}
           />
         )}
@@ -116,7 +116,7 @@ function squareToVisualCenter(
 
 const STRIPED_DARK_BG = {
   backgroundImage:
-    'repeating-linear-gradient(-45deg, #4b3525 0px, #4b3525 5px, #3b281b 5px, #3b281b 10px)',
+    'repeating-linear-gradient(-45deg, #3a271b 0px, #3a271b 5px, #281a12 5px, #281a12 10px)',
 };
 
 export function Board({
@@ -273,16 +273,16 @@ export function Board({
 
   return (
     <div
-      className="damas-board-wrap relative aspect-square max-h-[calc(100dvh-190px)] max-w-full select-none rounded-[12px] p-1.5 sm:p-3"
+      className="damas-board-wrap relative aspect-square max-h-[calc(100dvh-190px)] max-w-full select-none rounded-[14px] border border-[#d9a758]/35 p-1.5 sm:p-3"
       style={{
         width: 'min(100%, calc(100dvh - 190px), 600px)',
         touchAction: 'pan-y',
-        background: 'linear-gradient(145deg, #4b3628 0%, #342419 100%)',
+        background: 'linear-gradient(150deg, #4b3120 0%, #2a1910 55%, #1b100a 100%)',
         boxShadow:
-          '0 14px 30px rgba(32, 21, 13, 0.24), inset 0 1px 0 rgba(255, 244, 224, 0.16)',
+          '0 18px 36px rgba(8, 5, 2, 0.52), inset 0 1px 0 rgba(242, 203, 125, 0.24)',
       }}
     >
-      <div className="relative h-full w-full overflow-hidden rounded-[6px] border border-[#241810]">
+      <div className="relative h-full w-full overflow-hidden rounded-[8px] border border-[#d9a758]/30">
         <div className="grid h-full w-full grid-cols-8 grid-rows-8">
           {rows.map((vr) =>
             cols.map((vc) => {
@@ -317,16 +317,16 @@ export function Board({
                 !isPendingGhost;
 
               const bgClass = isSelected
-                ? 'bg-[#e6c98e]'
+                ? 'bg-[#e3be76]'
                 : isNextHop && hasMandatoryCapture
-                  ? 'bg-[#eed39d]'
+                  ? 'bg-[#eccb88]'
                   : isNextHop || isFinalTarget
-                    ? 'bg-[#f4e4bc]'
+                    ? 'bg-[#f1dfb3]'
                     : isLastFrom || isLastTo
-                      ? 'bg-[#e8d5ac]'
+                      ? 'bg-[#dfc692]'
                       : isInPendingPath
-                        ? 'bg-[#edd197]'
-                        : 'bg-[#efe6d5] hover:bg-[#e9ddc7] active:bg-[#e2d4ba]';
+                        ? 'bg-[#e8c682]'
+                        : 'bg-[#eadcc3] hover:bg-[#e3d1b2] active:bg-[#d8c3a0]';
 
               const label = piece
                 ? `Square ${formatSquare(sq)}, ${pieceOwner(piece) === 'W' ? 'White' : 'Black'} ${isKing(piece) ? 'Dama' : 'man'}`
@@ -340,17 +340,17 @@ export function Board({
                   aria-label={label}
                   aria-pressed={isSelected}
                   style={{ touchAction: 'pan-y' }}
-                  className={`damas-square-btn relative flex h-full w-full items-center justify-center transition-colors duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-inset ${bgClass} ${
+                  className={`damas-square-btn relative flex h-full w-full items-center justify-center transition-colors duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-inset ${bgClass} ${
                     !hasMandatoryCapture && (isNextHop || isFinalTarget)
-                      ? 'ring-2 ring-inset ring-amber-500/60'
+                      ? 'ring-2 ring-inset ring-amber-500/70'
                       : ''
                   } ${canInteract ? 'cursor-pointer active:brightness-95' : 'cursor-default'}`}
                 >
                   <span
                     className={`pointer-events-none absolute top-[5%] left-[6%] z-10 rounded-[3px] px-[2px] font-mono text-[8px] font-semibold leading-none tabular-nums sm:text-[10px] ${
                       isLastFrom || isLastTo || isNextHop || isFinalTarget || isSelected
-                        ? 'bg-[#4b3525]/15 text-[#3b2719]'
-                        : 'text-[#624833]/90'
+                        ? 'bg-[#3b2618]/20 text-[#2b1a0f]'
+                        : 'text-[#5b412c]/90'
                     }`}
                   >
                     {formatSquare(sq)}
@@ -358,8 +358,8 @@ export function Board({
 
                   {(isNextHop || isFinalTarget) && !hasMandatoryCapture && !piece && (
                     <span
-                      className="pointer-events-none h-[28%] w-[28%] rounded-full bg-amber-500/90"
-                      style={{ boxShadow: '0 0 10px 2px rgba(245, 158, 11, 0.45)' }}
+                      className="pointer-events-none h-[28%] w-[28%] rounded-full bg-amber-500/95"
+                      style={{ boxShadow: '0 0 10px 2px rgba(245, 158, 11, 0.52)' }}
                     />
                   )}
 
@@ -367,8 +367,8 @@ export function Board({
                     <span
                       className={`pointer-events-none flex items-center justify-center rounded-full ${
                         isFinalTarget
-                          ? 'h-[52%] w-[52%] border-[2.5px] border-amber-600 bg-amber-400/25 shadow-[0_0_10px_rgba(245,158,11,0.45)]'
-                          : 'h-[36%] w-[36%] border-2 border-amber-600/90 bg-amber-300/30'
+                          ? 'h-[52%] w-[52%] border-[2.5px] border-amber-600 bg-amber-400/30 shadow-[0_0_12px_rgba(245,158,11,0.5)]'
+                          : 'h-[36%] w-[36%] border-2 border-amber-600/90 bg-amber-300/35'
                       }`}
                     >
                       <span className="h-[34%] w-[34%] rounded-full bg-amber-600" />
@@ -376,7 +376,7 @@ export function Board({
                   )}
 
                   {(isNextHop || isFinalTarget) && piece && (
-                    <span className="pointer-events-none absolute inset-[6%] z-20 rounded-full border-2 border-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.55)]" />
+                    <span className="pointer-events-none absolute inset-[6%] z-20 rounded-full border-2 border-amber-500 shadow-[0_0_9px_rgba(245,158,11,0.6)]" />
                   )}
 
                   {isCapturePreview && (
@@ -384,13 +384,13 @@ export function Board({
                       className="pointer-events-none absolute inset-[6%] z-20 rounded-full border-2 border-rose-500/95"
                       style={{
                         boxShadow:
-                          '0 0 0 2px rgba(245, 158, 11, 0.35), inset 0 0 8px rgba(244, 63, 94, 0.25)',
+                          '0 0 0 2px rgba(245, 158, 11, 0.38), inset 0 0 8px rgba(244, 63, 94, 0.28)',
                       }}
                     />
                   )}
 
                   {isPendingGhost && (
-                    <span className="pointer-events-none absolute inset-[10%] z-20 rounded-full border-2 border-dashed border-rose-500/80" />
+                    <span className="pointer-events-none absolute inset-[10%] z-20 rounded-full border-2 border-dashed border-rose-500/85" />
                   )}
 
                   {piece && !isHiddenForAnim && (
