@@ -21,15 +21,22 @@ function resolveServerUrl(): string {
 
 export const SERVER_URL: string = resolveServerUrl();
 
+export interface SeatNames {
+  B?: string | null;
+  W?: string | null;
+}
+
 export interface RoomStatePayload {
   roomCode: string;
   board: BoardMap;
+  startingTurn?: PlayerColor;
   turn: PlayerColor;
   winner: PlayerColor | 'DRAW' | null;
   lastMove: DamasMove | null;
   history: MoveRecord[];
   yourRole: RoomRole;
   players: { B: boolean; W: boolean };
+  names?: SeatNames;
   watchers: number;
   version: number;
 }
@@ -53,6 +60,7 @@ export interface PeerPresencePayload {
   role: RoomRole;
   players: { B: boolean; W: boolean };
   watchers: number;
+  label?: string;
 }
 
 export interface WatchersUpdatePayload {
@@ -63,10 +71,37 @@ export interface WatchersUpdatePayload {
 
 export interface RoomChatPayload {
   id?: string;
-  roomCode: string;
+  roomCode?: string;
   senderRole: RoomRole | 'System';
+  senderName?: string;
   text: string;
   timestamp?: number;
+  isSystem?: boolean;
+}
+
+export interface LobbyPlayerItem {
+  socketId: string;
+  name: string;
+  status: 'idle' | 'playing';
+  roomCode: string | null;
+}
+
+export interface IncomingChallengePayload {
+  challengerSocketId: string;
+  challengerName: string;
+}
+
+export interface ChallengeMatchedPayload {
+  roomCode: string;
+  preferredRole?: PlayerColor;
+  opponentName?: string;
+}
+
+export interface JoinRoomPayload {
+  roomCode: string;
+  sessionId: string;
+  name?: string;
+  preferredRole?: PlayerColor;
 }
 
 const SESSION_KEY = 'damas_session_id_v1';
