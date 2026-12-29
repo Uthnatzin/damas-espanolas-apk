@@ -56,8 +56,8 @@ function PieceDisc({
       : movable
         ? '0 5px 10px rgba(8, 5, 2, 0.52), 0 0 0 2px rgba(245, 158, 11, 0.88), 0 0 10px rgba(245, 158, 11, 0.3)'
         : isWhite
-          ? '0 5px 10px rgba(10, 6, 3, 0.42), 0 0 0 1.5px rgba(166, 124, 68, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.85)'
-          : '0 5px 11px rgba(8, 5, 2, 0.58), 0 0 0 1.5px rgba(217, 167, 88, 0.36), inset 0 1px 1px rgba(255, 224, 178, 0.22)';
+          ? '0 5px 10px rgba(10, 6, 3, 0.44), 0 0 0 1.5px rgba(154, 112, 58, 0.72), inset 0 1px 2px rgba(255, 255, 255, 0.88)'
+          : '0 5px 11px rgba(8, 5, 2, 0.62), 0 0 0 1.5px rgba(217, 167, 88, 0.42), inset 0 1px 1px rgba(255, 224, 178, 0.24)';
 
   return (
     <div
@@ -68,20 +68,20 @@ function PieceDisc({
       }`}
       style={{
         background: isWhite
-          ? 'radial-gradient(circle at 32% 26%, #ffffff 0%, #f3e7d2 56%, #d2bc98 100%)'
+          ? 'radial-gradient(circle at 32% 26%, #fffdf9 0%, #efe2ca 58%, #cbb28a 100%)'
           : 'radial-gradient(circle at 32% 26%, #594130 0%, #2a1b12 58%, #120a06 100%)',
         boxShadow: shadow,
       }}
     >
       <div
         className={`flex h-[70%] w-[70%] items-center justify-center rounded-full border ${
-          isWhite ? 'border-[#b69b74]/70' : 'border-[#d9a758]/35'
+          isWhite ? 'border-[#a88c65]/75' : 'border-[#d9a758]/35'
         }`}
       >
         {king ? (
           <svg
             viewBox="0 0 24 24"
-            className={`h-[68%] w-[68%] ${isWhite ? 'text-[#8b5514]' : 'text-[#f2cb7d]'}`}
+            className={`h-[68%] w-[68%] ${isWhite ? 'text-[#7c4910]' : 'text-[#f2cb7d]'}`}
             fill="currentColor"
             aria-hidden="true"
           >
@@ -90,7 +90,7 @@ function PieceDisc({
         ) : (
           <div
             className={`h-[52%] w-[52%] rounded-full border ${
-              isWhite ? 'border-[#c3aa85]/55' : 'border-[#d9a758]/25'
+              isWhite ? 'border-[#b89d76]/60' : 'border-[#d9a758]/25'
             }`}
           />
         )}
@@ -116,7 +116,7 @@ function squareToVisualCenter(
 
 const STRIPED_DARK_BG = {
   backgroundImage:
-    'repeating-linear-gradient(-45deg, #3a271b 0px, #3a271b 5px, #281a12 5px, #281a12 10px)',
+    'repeating-linear-gradient(-45deg, #3b281b 0px, #3b281b 5px, #261810 5px, #261810 10px)',
 };
 
 export function Board({
@@ -277,7 +277,7 @@ export function Board({
       style={{
         width: 'min(100%, calc(100dvh - 190px), 600px)',
         touchAction: 'pan-y',
-        background: 'linear-gradient(150deg, #4b3120 0%, #2a1910 55%, #1b100a 100%)',
+        background: 'linear-gradient(150deg, #473020 0%, #2a1910 55%, #190f09 100%)',
         boxShadow:
           '0 18px 36px rgba(8, 5, 2, 0.52), inset 0 1px 0 rgba(242, 203, 125, 0.24)',
       }}
@@ -317,16 +317,16 @@ export function Board({
                 !isPendingGhost;
 
               const bgClass = isSelected
-                ? 'bg-[#e3be76]'
+                ? 'bg-[#d4ae6a]'
                 : isNextHop && hasMandatoryCapture
-                  ? 'bg-[#eccb88]'
+                  ? 'bg-[#dfc185]'
                   : isNextHop || isFinalTarget
-                    ? 'bg-[#f1dfb3]'
+                    ? 'bg-[#e6cfa3]'
                     : isLastFrom || isLastTo
-                      ? 'bg-[#dfc692]'
+                      ? 'bg-[#cdb486]'
                       : isInPendingPath
-                        ? 'bg-[#e8c682]'
-                        : 'bg-[#eadcc3] hover:bg-[#e3d1b2] active:bg-[#d8c3a0]';
+                        ? 'bg-[#d8b778]'
+                        : 'bg-[#d8c3a5] hover:bg-[#cfb797] active:bg-[#c3a987]';
 
               const label = piece
                 ? `Square ${formatSquare(sq)}, ${pieceOwner(piece) === 'W' ? 'White' : 'Black'} ${isKing(piece) ? 'Dama' : 'man'}`
@@ -350,7 +350,7 @@ export function Board({
                     className={`pointer-events-none absolute top-[5%] left-[6%] z-10 rounded-[3px] px-[2px] font-mono text-[8px] font-semibold leading-none tabular-nums sm:text-[10px] ${
                       isLastFrom || isLastTo || isNextHop || isFinalTarget || isSelected
                         ? 'bg-[#3b2618]/20 text-[#2b1a0f]'
-                        : 'text-[#5b412c]/90'
+                        : 'text-[#4a3423]/85'
                     }`}
                   >
                     {formatSquare(sq)}
