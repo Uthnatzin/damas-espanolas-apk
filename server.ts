@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import {
   applyMove,
+  cloneBoard,
   createInitialSnapshot,
   evaluateWinner,
   findMatchingLegalMove,
@@ -99,9 +100,9 @@ function sanitizeRoomCode(raw: unknown): string {
 }
 
 function sanitizePlayerName(raw: unknown): string {
-  if (typeof raw !== 'string') return 'Player';
+  if (typeof raw !== 'string') return 'ကစားသမား';
   const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, 24);
-  return cleaned || 'Player';
+  return cleaned || 'ကစားသမား';
 }
 
 function sanitizeMessageId(raw: unknown, fallback: string): string {
@@ -545,6 +546,7 @@ async function bootstrap() {
         if (room) {
           if (room.seatB === socket.id) room.nameB = cleanName;
           if (room.seatW === socket.id) room.nameW = cleanName;
+          room.updatedAt = Date.now();
           broadcastRoomState(io, room);
         }
       }
@@ -682,7 +684,7 @@ async function bootstrap() {
           : {};
       const roomCode = sanitizeRoomCode(data.roomCode ?? payload);
       if (!roomCode) {
-        socket.emit('move-rejected', { reason: 'မှန်ကန်သော Room Code ထည့်ပါ။' });
+        socket.emit('room-error', { reason: 'မှန်ကန်သော Room Code ထည့်ပါ။' });
         return;
       }
 
@@ -703,7 +705,7 @@ async function bootstrap() {
       }
 
       const existingLobby = lobbyUsers.get(socket.id);
-      const effectiveName = incomingName ?? existingLobby?.name ?? 'Player';
+      const effectiveName = incomingName ?? existingLobby?.name ?? 'ကစားသမား';
       lobbyUsers.set(socket.id, {
         socketId: socket.id,
         sessionId,
@@ -778,7 +780,17 @@ async function bootstrap() {
       clearChallengesForSocket(socket.id);
       broadcastLobby(io);
 
-      socket.emit('room-joined', serializeRoomState(room, assignedRole));
+      const statePayload = serializeRoomState(room, assignedRole);
+      socket.emit('room-state', statePayload);
+
+      const label = assignedRole === 'Watch' ? 'ကြည့်ရှုသူ' : `ကစားသမား ${assignedRole}`;
+      socket.to(roomCode).emit('peer-joined', {
+        roomCode,
+        role: assignedRole,
+        label,
+        players: statePayload.players,
+        watchers: statePayload.watchers,
+      });
       broadcastRoomState(io, room);
     });
 
@@ -831,6 +843,7 @@ async function bootstrap() {
         player: role,
         move: legalMove,
         notation: `${legalMove.from}-${legalMove.to}`,
+        boardAfter: cloneBoard(nextBoard),
         timestamp: Date.now(),
       };
 
@@ -842,6 +855,15 @@ async function bootstrap() {
       room.version += 1;
       room.updatedAt = Date.now();
 
+      socket.to(room.code).emit('opponent-move', {
+        roomCode: room.code,
+        board: room.board,
+        turn: room.turn,
+        winner: room.winner,
+        lastMove: room.lastMove,
+        history: room.history,
+        version: room.version,
+      });
       broadcastRoomState(io, room);
     });
 
@@ -871,7 +893,7 @@ async function bootstrap() {
       const senderName =
         lobbyUser?.name ||
         (role === 'B' ? room.nameB : role === 'W' ? room.nameW : null) ||
-        (role === 'Watch' ? 'ကြည့်ရှုသူ' : `Player ${role}`);
+        (role === 'Watch' ? 'ကြည့်ရှုသူ' : `ကစားသမား ${role}`);
 
       const msg: ChatMessagePayload = {
         id: sanitizeMessageId(data.id, `msg-${now}-${crypto.randomBytes(2).toString('hex')}`),
