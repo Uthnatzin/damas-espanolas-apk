@@ -68,7 +68,7 @@ export function RoomBar({
       {/* Compact room bar (Teak & Brass lounge surface) */}
       <form
         onSubmit={handleSubmit}
-        className="teak-panel flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl px-2 py-1.5 sm:gap-2 sm:overflow-visible sm:px-2.5 sm:py-2"
+        className="teak-panel flex w-full min-w-0 flex-wrap items-center gap-1.5 rounded-xl px-2 py-1.5 sm:flex-nowrap sm:gap-2 sm:px-2.5 sm:py-2"
       >
         <span className="hidden shrink-0 rounded-lg border border-[#d9a758]/35 bg-[#24160e] px-2.5 py-1.5 text-xs font-bold tracking-wide text-amber-300 md:inline-flex">
           ကျားကွက်၃၂
@@ -86,13 +86,13 @@ export function RoomBar({
           autoCapitalize="characters"
           autoCorrect="off"
           spellCheck={false}
-          className="h-10 min-w-[76px] flex-1 rounded-lg border border-[#d9a758]/30 bg-[#1a100a] px-2 font-mono text-[16px] font-medium tracking-wide text-[#f8eedf] uppercase placeholder:normal-case placeholder:tracking-normal placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/20 sm:h-8 sm:min-w-[90px] sm:px-2.5 sm:text-xs"
+          className="h-10 min-w-[110px] flex-1 rounded-lg border border-[#d9a758]/30 bg-[#1a100a] px-2.5 font-mono text-[16px] font-medium tracking-wide text-[#f8eedf] uppercase placeholder:normal-case placeholder:tracking-normal placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/20 sm:h-8 sm:min-w-[90px] sm:text-xs"
         />
 
         <button
           type="submit"
           disabled={isConnecting}
-          className="h-10 shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-2.5 text-xs font-semibold text-[#23150b] shadow-sm transition-all hover:from-amber-400 hover:to-amber-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-8 sm:px-3"
+          className="h-10 shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3 text-xs font-semibold text-[#23150b] shadow-sm transition-all hover:from-amber-400 hover:to-amber-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-8"
         >
           {isConnecting ? 'ဝင်နေ…' : 'ဝင်/ဖွင့်မယ်'}
         </button>
@@ -161,7 +161,7 @@ export function RoomBar({
 
         {/* Single status pill: Joining / Live / Offline */}
         <span
-          className={`inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-semibold sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs ${
+          className={`inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-[11px] font-semibold sm:h-8 sm:gap-1.5 sm:text-xs ${
             isConnecting
               ? 'border-amber-400/45 bg-amber-950/70 text-amber-300'
               : isLive
