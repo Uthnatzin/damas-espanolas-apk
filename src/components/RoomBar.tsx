@@ -76,7 +76,7 @@ export function RoomBar({
           onChange={(e) =>
             onRoomInputChange(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))
           }
-          placeholder="Room"
+          placeholder="အခန်းကုဒ်"
           aria-label="Room Code"
           maxLength={20}
           autoCapitalize="characters"
@@ -90,7 +90,7 @@ export function RoomBar({
           disabled={isConnecting}
           className="h-10 shrink-0 whitespace-nowrap rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-2.5 text-xs font-semibold text-[#23150b] shadow-sm transition-all hover:from-amber-400 hover:to-amber-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-8 sm:px-3"
         >
-          {isConnecting ? 'Joining…' : 'Create/Join'}
+          {isConnecting ? 'ဝင်နေ…' : 'ဝင်/ဖွင့်မယ်'}
         </button>
 
         {onOpenLobby && (
@@ -98,11 +98,11 @@ export function RoomBar({
             type="button"
             onClick={onOpenLobby}
             aria-label="Open online lobby"
-            title="Online Lobby"
+            title="ကစားဖော်ရှာခန်း"
             className="inline-flex h-10 min-w-[38px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#d9a758]/30 bg-[#2b1c12] px-2 text-xs font-medium text-[#f3dfb8] transition-colors hover:bg-[#3d281b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-8 sm:px-2.5"
           >
             <Users className="h-3.5 w-3.5 text-amber-300" />
-            <span className="hidden sm:inline">Lobby</span>
+            <span className="hidden sm:inline">စုရပ်</span>
           </button>
         )}
 
@@ -111,11 +111,11 @@ export function RoomBar({
             type="button"
             onClick={onLeaveRoom}
             aria-label="Leave room and return to offline solo"
-            title="Leave room (Solo)"
+            title="အခန်းမှ ထွက်မယ် (Solo)"
             className="inline-flex h-10 min-w-[38px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-amber-400/35 bg-[#362213] px-2 text-xs font-medium text-amber-200 transition-colors hover:bg-[#492f1a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-8 sm:px-2"
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Solo</span>
+            <span className="hidden sm:inline">ထွက်မယ်</span>
           </button>
         )}
 
@@ -126,8 +126,8 @@ export function RoomBar({
           className="inline-flex h-10 min-w-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2 text-xs font-medium text-[#e9d7bc] transition-colors hover:border-amber-400/45 hover:bg-[#342116] active:bg-[#1a100a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-8 sm:min-w-0 sm:px-2.5"
           title={
             activeRoomCode
-              ? `Copy invite link for ?room=${activeRoomCode}`
-              : 'Copy invite link (?room=CODE)'
+              ? `ဖိတ်လင့်ခ် ကူးယူရန် (?room=${activeRoomCode})`
+              : 'ဖိတ်လင့်ခ် ကူးယူရန် (?room=CODE)'
           }
         >
           {copiedLink ? (
@@ -135,7 +135,7 @@ export function RoomBar({
           ) : (
             <Copy className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
           )}
-          <span className="hidden sm:inline">{copiedLink ? 'Copied' : 'Copy Link'}</span>
+          <span className="hidden sm:inline">{copiedLink ? 'ကူးပြီး' : 'လင့်ခ်ကူးမယ်'}</span>
         </button>
 
         {/* Chat toggle button with unread badge */}
@@ -143,11 +143,11 @@ export function RoomBar({
           type="button"
           onClick={onToggleChat}
           aria-label={`Open room chat${unreadChatCount > 0 ? `, ${unreadChatCount} unread` : ''}`}
-          title="Room chat"
+          title="အခန်းတွင်း စကားပြော"
           className="relative inline-flex h-10 min-w-[40px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2 text-xs font-medium text-[#e9d7bc] transition-colors hover:border-amber-400/45 hover:bg-[#342116] active:bg-[#1a100a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-8 sm:min-w-0 sm:px-2.5"
         >
           <MessageSquare className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-          <span className="hidden sm:inline">Chat</span>
+          <span className="hidden sm:inline">စကားပြော</span>
           {unreadChatCount > 0 && (
             <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[10px] font-bold leading-none text-[#23150b] sm:static sm:ml-0.5">
               {unreadChatCount > 99 ? '99+' : unreadChatCount}
@@ -173,20 +173,20 @@ export function RoomBar({
             }`}
             aria-hidden="true"
           />
-          {isConnecting ? 'Joining…' : isLive ? 'Live' : 'Offline'}
+          {isConnecting ? 'ဝင်နေ…' : isLive ? 'တိုက်ရိုက်' : 'အော့ဖ်လိုင်း'}
         </span>
       </form>
 
       {/* Status & presence row */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1 font-mono text-[11px] tabular-nums text-[#cbb9a2] sm:text-xs">
         <p className="min-w-0 truncate">
-          <span>You: </span>
+          <span>သင်: </span>
           <span className="font-semibold text-[#f8eedf]">{role}</span>
           <span aria-hidden="true"> · </span>
-          <span>Turn: </span>
+          <span>အလှည့်: </span>
           <span className="font-semibold text-[#f8eedf]">{turn}</span>
           <span aria-hidden="true"> · </span>
-          <span>Watchers: </span>
+          <span>ကြည့်ရှုသူ: </span>
           <span className="font-semibold text-[#f8eedf]">{watchers}</span>
         </p>
 
@@ -194,7 +194,7 @@ export function RoomBar({
           {isLive && hasPresence && (
             <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px]">
               <span
-                title={whiteName ? `White: ${whiteName}` : 'White'}
+                title={whiteName ? `အဖြူ (W): ${whiteName}` : 'အဖြူ (W)'}
                 className={
                   resolvedWhiteOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
                 }
@@ -202,7 +202,7 @@ export function RoomBar({
                 W:{resolvedWhiteOnline ? '●' : '○'}
               </span>
               <span
-                title={blackName ? `Black: ${blackName}` : 'Black'}
+                title={blackName ? `အနက် (B): ${blackName}` : 'အနက် (B)'}
                 className={
                   resolvedBlackOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
                 }
@@ -212,7 +212,7 @@ export function RoomBar({
               <span
                 className={bothConnected ? 'font-semibold text-emerald-300' : 'text-amber-300'}
               >
-                {bothConnected ? 'Matched' : 'Waiting'}
+                {bothConnected ? 'တွဲပြီး' : 'စောင့်နေ'}
               </span>
             </span>
           )}
@@ -231,11 +231,11 @@ export function RoomBar({
           onClick={onPasteRoomCode}
           className="rounded-md border border-[#d9a758]/25 bg-[#2a1a10] px-2.5 py-1 text-[11px] font-semibold text-[#e9d7bc] transition-colors hover:border-amber-400/45 hover:bg-[#3a2518] cursor-pointer"
         >
-          Paste Code
+          ကုဒ်ထည့်
         </button>
         {recentRooms.length > 0 && (
           <>
-            <span className="text-[11px] text-[#a6927b]">Recent:</span>
+            <span className="text-[11px] text-[#a6927b]">မကြာသေးမီ:</span>
             {recentRooms.map((code) => (
               <button
                 key={code}
