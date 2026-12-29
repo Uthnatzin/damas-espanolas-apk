@@ -36,6 +36,7 @@ import {
 export interface ChatMessage {
   id: string;
   senderRole: RoomRole;
+  senderName?: string;
   text: string;
   timestamp: number;
   isSystem?: boolean;
@@ -80,6 +81,7 @@ interface IncomingChallenge {
 
 const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
 const PLAYER_NAME_KEY = 'damas_player_name_v1';
+const QUICK_CHATS = ['မင်္ဂလာပါ', 'ကောင်းလိုက်တာ', 'နောက်တစ်ပွဲ', 'ကျေးဇူးပါ'];
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -110,6 +112,13 @@ function loadSavedPlayerName(): string {
   }
 }
 
+function clearRoomQueryParam(): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  window.history.replaceState({}, '', url.toString());
+}
+
 export default function App() {
   const [flipped, setFlipped] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -119,6 +128,7 @@ export default function App() {
 
   const [baseSnapshot, setBaseSnapshot] = useState(() => createInitialSnapshot());
   const [board, setBoard] = useState<BoardMap>(() => baseSnapshot.board);
+  const [startingTurn, setStartingTurn] = useState<PlayerColor>('W');
   const [turn, setTurn] = useState<PlayerColor>('W');
   const [winner, setWinner] = useState<PlayerColor | 'DRAW' | null>(null);
   const [lastMove, setLastMove] = useState<DamasMove | null>(null);
@@ -135,11 +145,17 @@ export default function App() {
 
   const [playerName, setPlayerName] = useState<string>(() => loadSavedPlayerName());
   const [nameInput, setNameInput] = useState<string>(() => loadSavedPlayerName());
+  const [editingName, setEditingName] = useState<boolean>(false);
   const [lobbyOpen, setLobbyOpen] = useState<boolean>(() => !getInitialRoomFromUrl());
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayerItem[]>([]);
   const [mySocketId, setMySocketId] = useState<string | null>(null);
   const [outgoingChallengeTo, setOutgoingChallengeTo] = useState<string | null>(null);
   const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallenge | null>(null);
+  const [opponentName, setOpponentName] = useState<string | null>(null);
+  const [seatNames, setSeatNames] = useState<{ B: string | null; W: string | null }>({
+    B: null,
+    W: null,
+  });
 
   const [roomInput, setRoomInput] = useState(() => getInitialRoomFromUrl());
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
@@ -161,7 +177,9 @@ export default function App() {
 
   const socketRef = useRef<Socket | null>(null);
   const activeRoomRef = useRef<string | null>(null);
+  const preferredRoleRef = useRef<PlayerColor | null>(null);
   const playerNameRef = useRef(playerName);
+  const startingTurnRef = useRef<PlayerColor>('W');
   const versionRef = useRef(0);
   const animSeqRef = useRef(0);
   const mutedRef = useRef(muted);
@@ -174,6 +192,7 @@ export default function App() {
   activeRoomRef.current = activeRoomCode;
   chatOpenRef.current = chatOpen;
   playerNameRef.current = playerName;
+  startingTurnRef.current = startingTurn;
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -211,32 +230,38 @@ export default function App() {
     }
   }, []);
 
-  const playConnectionChime = useCallback((kind: 'join' | 'leave') => {
+  const playAlertCue = useCallback((kind: 'join' | 'leave' | 'challenge') => {
     if (mutedRef.current || typeof window === 'undefined') return;
     try {
+      if (kind === 'challenge' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([140, 80, 140]);
+      }
       const win = window as unknown as { webkitAudioContext?: typeof AudioContext };
       const AudioCtx = window.AudioContext || win.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
+      osc.type = kind === 'challenge' ? 'triangle' : 'sine';
       const now = ctx.currentTime;
       if (kind === 'join') {
         osc.frequency.setValueAtTime(587.33, now);
         osc.frequency.setValueAtTime(880, now + 0.09);
+      } else if (kind === 'challenge') {
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.setValueAtTime(990, now + 0.11);
       } else {
         osc.frequency.setValueAtTime(523.25, now);
         osc.frequency.setValueAtTime(392, now + 0.09);
       }
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.25);
-      window.setTimeout(() => void ctx.close(), 350);
+      osc.stop(now + 0.28);
+      window.setTimeout(() => void ctx.close(), 360);
     } catch {
       // Ignore autoplay / audio context errors
     }
@@ -246,7 +271,8 @@ export default function App() {
     const msg: ChatMessage = {
       id: `sys-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       senderRole: 'Watch',
-      text: `[System] ${text}`,
+      senderName: 'စနစ်',
+      text: `[စနစ်] ${text}`,
       timestamp: Date.now(),
       isSystem: true,
     };
@@ -266,6 +292,7 @@ export default function App() {
       const saved = JSON.parse(raw) as {
         board?: BoardMap;
         turn?: PlayerColor;
+        startingTurn?: PlayerColor;
         winner?: PlayerColor | 'DRAW' | null;
         history?: MoveRecord[];
         activeGolpeLabel?: string | null;
@@ -283,6 +310,9 @@ export default function App() {
                 typeof m.boardAfter === 'object'
             )
           : [];
+        const starter: PlayerColor = saved.startingTurn === 'B' ? 'B' : 'W';
+        setStartingTurn(starter);
+        startingTurnRef.current = starter;
         setBoard(saved.board);
         setTurn(saved.turn === 'B' ? 'B' : 'W');
         setWinner(saved.winner ?? null);
@@ -303,6 +333,7 @@ export default function App() {
         JSON.stringify({
           board,
           turn,
+          startingTurn,
           winner,
           history,
           activeGolpeLabel,
@@ -311,11 +342,20 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [activeGolpeLabel, board, history, isLive, playMode, turn, winner]);
+  }, [activeGolpeLabel, board, history, isLive, playMode, startingTurn, turn, winner]);
 
   const applyRoomState = useCallback(
-    (payload: RoomStatePayload) => {
+    (
+      payload: RoomStatePayload & {
+        startingTurn?: PlayerColor;
+        names?: { B?: string | null; W?: string | null };
+      }
+    ) => {
       versionRef.current = payload.version;
+      const starter: PlayerColor = payload.startingTurn === 'B' ? 'B' : 'W';
+      setStartingTurn(starter);
+      startingTurnRef.current = starter;
+
       setPlayMode('online');
       setLobbyOpen(false);
       setOutgoingChallengeTo(null);
@@ -325,9 +365,14 @@ export default function App() {
       setIsLive(true);
       setIsConnecting(false);
       setRole(payload.yourRole);
+      setFlipped(payload.yourRole === 'B');
       setPlayersOnline(payload.players ?? { B: false, W: false });
+      setSeatNames({
+        B: payload.names?.B ?? null,
+        W: payload.names?.W ?? null,
+      });
       setWatchers(payload.watchers);
-      setBaseSnapshot(createInitialSnapshot());
+      setBaseSnapshot({ ...createInitialSnapshot(), turn: starter });
       setBoard(payload.board);
       setTurn(payload.turn);
       setWinner(payload.winner);
@@ -338,7 +383,6 @@ export default function App() {
       setStudyMode(false);
       setActiveGolpeLabel(null);
       setActiveAnimation(null);
-      setChatMessages([]);
       setUnreadChatCount(0);
       clearSelection();
     },
@@ -367,6 +411,7 @@ export default function App() {
           roomCode: target,
           sessionId: getSessionId(),
           name: playerNameRef.current || undefined,
+          preferredRole: preferredRoleRef.current || undefined,
         });
       }
     };
@@ -381,7 +426,7 @@ export default function App() {
       if (hasJoinedOnceRef.current) {
         flashNote('Online ချိတ်ဆက်မှု ပြတ်တောက်သွားပါပြီ။');
         pushSystemChat('ချိတ်ဆက်မှု ပြတ်တောက်သွားပါသည်။');
-        playConnectionChime('leave');
+        playAlertCue('leave');
       }
     };
 
@@ -407,14 +452,21 @@ export default function App() {
       if (!payload?.challengerSocketId) return;
       setIncomingChallenge({
         challengerSocketId: payload.challengerSocketId,
-        challengerName: payload.challengerName || 'Player',
+        challengerName: payload.challengerName || 'ကစားသမား',
       });
-      flashNote(`${payload.challengerName || 'Player'} က စိန်ခေါ်နေပါသည်။`);
+      playAlertCue('challenge');
+      flashNote(`${payload.challengerName || 'ကစားသမား'} က စိန်ခေါ်နေပါသည်။`);
+    };
+
+    const handleChallengeCancelled = () => {
+      setOutgoingChallengeTo(null);
+      setIncomingChallenge(null);
+      flashNote('စိန်ခေါ်မှုကို ပယ်ဖျက်လိုက်ပါပြီ။');
     };
 
     const handleChallengeDeclined = (payload?: { byName?: string }) => {
       setOutgoingChallengeTo(null);
-      flashNote(`${payload?.byName || 'Player'} က စိန်ခေါ်မှုကို ငြင်းပယ်လိုက်ပါသည်။`);
+      flashNote(`${payload?.byName || 'ကစားသမား'} က စိန်ခေါ်မှုကို ငြင်းပယ်လိုက်ပါသည်။`);
     };
 
     const handleChallengeError = (payload?: { reason?: string }) => {
@@ -424,33 +476,43 @@ export default function App() {
 
     const handleChallengeMatched = (payload?: {
       roomCode?: string;
+      preferredRole?: PlayerColor;
       opponentName?: string;
     }) => {
       setOutgoingChallengeTo(null);
       setIncomingChallenge(null);
       const code = normalizeRoomCode(payload?.roomCode || '');
       if (!code) return;
+      preferredRoleRef.current = payload?.preferredRole ?? null;
+      setOpponentName(payload?.opponentName || null);
       setPlayMode('online');
       setLobbyOpen(false);
       setRoomInput(code);
       activeRoomRef.current = code;
       setActiveRoomCode(code);
       versionRef.current = 0;
+      setChatMessages([]);
       setIsConnecting(true);
 
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
       window.history.replaceState({}, '', url.toString());
 
-      flashNote(`${payload?.opponentName || 'Opponent'} နဲ့ ချိတ်ဆက်နေပါပြီ...`);
+      flashNote(`${payload?.opponentName || 'ပြိုင်ဘက်'} နဲ့ ချိတ်ဆက်နေပါပြီ...`);
       socket.emit('join-room', {
         roomCode: code,
         sessionId: getSessionId(),
         name: playerNameRef.current || undefined,
+        preferredRole: payload?.preferredRole,
       });
     };
 
-    const handleRoomState = (payload: RoomStatePayload) => {
+    const handleRoomState = (
+      payload: RoomStatePayload & {
+        startingTurn?: PlayerColor;
+        names?: { B?: string | null; W?: string | null };
+      }
+    ) => {
       const hadPrev = hasJoinedOnceRef.current && activeRoomRef.current === payload.roomCode;
       const prevW = prevWatchersRef.current;
 
@@ -459,19 +521,22 @@ export default function App() {
       prevWatchersRef.current = payload.watchers;
 
       if (!hadPrev) {
-        pushSystemChat(`Room ${payload.roomCode} ချိတ်ဆက်ပြီးပါပြီ (Role: ${payload.yourRole})။`);
+        const starterText = payload.startingTurn === 'B' ? 'အနက် (B)' : 'အဖြူ (W)';
+        pushSystemChat(
+          `Room ${payload.roomCode} ချိတ်ဆက်ပြီးပါပြီ (Role: ${payload.yourRole})။ ယခုပွဲ ${starterText} အရင်တက်ပါမည်။`
+        );
         if (payload.watchers > 1) {
           flashNote(`တစ်ဖက်ကစားသမား ရှိနေပါပြီ (${payload.watchers} ယောက်)။`);
-          playConnectionChime('join');
+          playAlertCue('join');
         }
       } else if (payload.watchers > prevW) {
         flashNote(`ကစားသမားအသစ် ဝင်လာပါပြီ (${payload.watchers} ယောက်)။`);
         pushSystemChat('တစ်ဖက်ကစားသမား Room ထဲ ဝင်လာပါသည်။');
-        playConnectionChime('join');
+        playAlertCue('join');
       } else if (payload.watchers < prevW) {
         flashNote(`တစ်ဖက်ကစားသမား ထွက်သွားပါပြီ (${payload.watchers} ယောက်)။`);
         pushSystemChat('တစ်ဖက်ကစားသမား Room မှ ထွက်သွားပါသည်။');
-        playConnectionChime('leave');
+        playAlertCue('leave');
       }
     };
 
@@ -484,7 +549,7 @@ export default function App() {
       const who = payload?.label || payload?.role || 'ကစားသမား';
       flashNote(`${who} Online Room ထဲ ချိတ်ဆက်သွားပါပြီ။`);
       pushSystemChat(`${who} ချိတ်ဆက်ဝင်ရောက်လာပါသည်။`);
-      playConnectionChime('join');
+      playAlertCue('join');
     };
 
     const handlePeerLeft = (payload?: PeerEventPayload) => {
@@ -496,7 +561,7 @@ export default function App() {
       const who = payload?.label || payload?.role || 'ကစားသမား';
       flashNote(`${who} Room မှ ထွက်သွားပါပြီ။`);
       pushSystemChat(`${who} Room မှ ထွက်သွားပါသည်။`);
-      playConnectionChime('leave');
+      playAlertCue('leave');
     };
 
     const handleWatchersUpdate = (payload?: PeerEventPayload) => {
@@ -508,11 +573,11 @@ export default function App() {
       if (payload.watchers > prev) {
         flashNote(`Online မှာ ချိတ်မိသူ တိုးလာပါပြီ (${payload.watchers} ယောက်)။`);
         pushSystemChat(`Room ထဲ ချိတ်ဆက်သူ ${payload.watchers} ယောက် ရှိပါသည်။`);
-        playConnectionChime('join');
+        playAlertCue('join');
       } else if (payload.watchers < prev) {
         flashNote(`တစ်ဖက်မှ ထွက်သွားပါပြီ (${payload.watchers} ယောက်)။`);
         pushSystemChat(`Room ထဲ ကျန်ရှိသူ ${payload.watchers} ယောက် ဖြစ်ပါသည်။`);
-        playConnectionChime('leave');
+        playAlertCue('leave');
       }
     };
 
@@ -535,11 +600,13 @@ export default function App() {
     };
 
     const handleMoveRejected = (payload: MoveRejectedPayload) => {
-      flashNote(payload.reason || 'Move rejected.');
+      flashNote(payload.reason || 'တရားမဝင်သော အကွက်ရွှေ့မှု ဖြစ်ပါသည်။');
       clearSelection();
     };
 
-    const handleChatMessage = (raw: Partial<ChatMessage> & { text?: string }) => {
+    const handleChatMessage = (
+      raw: Partial<ChatMessage> & { text?: string; senderName?: string }
+    ) => {
       const text = (raw.text || '').trim().slice(0, 300);
       if (!text) return;
       const senderRole: RoomRole =
@@ -547,6 +614,7 @@ export default function App() {
       const msg: ChatMessage = {
         id: raw.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         senderRole,
+        senderName: raw.senderName,
         text,
         timestamp: raw.timestamp || Date.now(),
         isSystem: Boolean(raw.isSystem),
@@ -557,7 +625,7 @@ export default function App() {
       });
       if (!chatOpenRef.current && !msg.isSystem) {
         setUnreadChatCount((c) => c + 1);
-        flashNote(`စာတိုအသစ်: ${text.slice(0, 40)}`);
+        flashNote(`စာတိုအသစ် (${raw.senderName || senderRole}): ${text.slice(0, 36)}`);
       }
     };
 
@@ -567,6 +635,7 @@ export default function App() {
     socket.on('lobby-joined', handleLobbyJoined);
     socket.on('lobby-update', handleLobbyUpdate);
     socket.on('challenge-received', handleChallengeReceived);
+    socket.on('challenge-cancelled', handleChallengeCancelled);
     socket.on('challenge-declined', handleChallengeDeclined);
     socket.on('challenge-error', handleChallengeError);
     socket.on('challenge-matched', handleChallengeMatched);
@@ -600,6 +669,7 @@ export default function App() {
       socket.off('lobby-joined', handleLobbyJoined);
       socket.off('lobby-update', handleLobbyUpdate);
       socket.off('challenge-received', handleChallengeReceived);
+      socket.off('challenge-cancelled', handleChallengeCancelled);
       socket.off('challenge-declined', handleChallengeDeclined);
       socket.off('challenge-error', handleChallengeError);
       socket.off('challenge-matched', handleChallengeMatched);
@@ -622,7 +692,7 @@ export default function App() {
     applyRoomState,
     clearSelection,
     flashNote,
-    playConnectionChime,
+    playAlertCue,
     playMoveSound,
     pushSystemChat,
     triggerMoveAnimation,
@@ -636,7 +706,7 @@ export default function App() {
     if (replayIndex <= 0) {
       return {
         board: baseSnapshot.board,
-        turn: baseSnapshot.turn,
+        turn: startingTurn,
         winner: null,
         lastMove: null,
         isViewingHistory: true,
@@ -654,7 +724,7 @@ export default function App() {
       lastMove: rec,
       isViewingHistory: true,
     };
-  }, [baseSnapshot, board, history, lastMove, replayIndex, turn, winner]);
+  }, [baseSnapshot.board, board, history, lastMove, replayIndex, startingTurn, turn, winner]);
 
   const legalMoves = useMemo(
     () => getLegalMoves(displayedState.board, displayedState.turn),
@@ -719,11 +789,12 @@ export default function App() {
         const socket = socketRef.current;
         const code = activeRoomRef.current;
         if (!socket || !socket.connected || !code || role === 'Watch' || turn !== role) {
+          flashNote('သင့်အလှည့် မဟုတ်သေးပါ။');
           return;
         }
         const validated = findMatchingLegalMove(board, turn, move.path);
         if (!validated) {
-          flashNote('Illegal move blocked by Damas Españolas rules.');
+          flashNote('Damas Españolas စည်းမျဉ်းအရ မရွှေ့နိုင်သော အကွက်ဖြစ်ပါသည်။');
           clearSelection();
           return;
         }
@@ -807,9 +878,11 @@ export default function App() {
     (sq: number) => {
       if (!canInteract) {
         if (isLive && role === 'Watch') {
-          flashNote('Watcher mode is read-only.');
+          flashNote('ကြည့်ရှုသူ (Watch) ဖြစ်သည့်အတွက် အကွက်ရွှေ့၍ မရပါ။');
         } else if (isLive && turn !== role) {
-          flashNote(`Waiting for ${turn} to move.`);
+          flashNote(
+            `${turn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အလှည့် ဖြစ်ပါသည်။ သင့်အလှည့်ကို စောင့်ပါ။`
+          );
         }
         return;
       }
@@ -859,7 +932,7 @@ export default function App() {
             return;
           }
           if (hasMandatoryCapture) {
-            flashNote('Mandatory capture active — choose a highlighted piece.');
+            flashNote('အတင်းစားရမည့် အလှည့်ဖြစ်ပါသည်။ မီးလင်းနေသော အဖတ်ကို ရွေးပါ။');
           }
         }
 
@@ -873,7 +946,7 @@ export default function App() {
           setSelectedSquare(sq);
           setPendingPath([]);
         } else if (hasMandatoryCapture) {
-          flashNote('Mandatory capture active — choose a highlighted piece.');
+          flashNote('အတင်းစားရမည့် အလှည့်ဖြစ်ပါသည်။ မီးလင်းနေသော အဖတ်ကို ရွေးပါ။');
         }
       }
     },
@@ -895,14 +968,23 @@ export default function App() {
   );
 
   const handleEnterLobby = useCallback(() => {
-    const cleanName = nameInput.replace(/\s+/g, ' ').trim().slice(0, 24) || 'Player';
+    const cleanName = nameInput.replace(/\s+/g, ' ').trim().slice(0, 24) || 'ကစားသမား';
     setPlayerName(cleanName);
     setNameInput(cleanName);
+    setEditingName(false);
     playerNameRef.current = cleanName;
     try {
       localStorage.setItem(PLAYER_NAME_KEY, cleanName);
     } catch {
       // Ignore storage errors
+    }
+
+    if (isLive && socketRef.current?.connected) {
+      socketRef.current.emit('leave-room');
+      activeRoomRef.current = null;
+      setActiveRoomCode(null);
+      setIsLive(false);
+      clearRoomQueryParam();
     }
 
     setPlayMode('online');
@@ -915,7 +997,39 @@ export default function App() {
     } else {
       socket.connect();
     }
-  }, [nameInput]);
+  }, [isLive, nameInput]);
+
+  const handleSaveEditedName = useCallback(() => {
+    const cleanName = nameInput.replace(/\s+/g, ' ').trim().slice(0, 24) || 'ကစားသမား';
+    setPlayerName(cleanName);
+    setNameInput(cleanName);
+    setEditingName(false);
+    playerNameRef.current = cleanName;
+    try {
+      localStorage.setItem(PLAYER_NAME_KEY, cleanName);
+    } catch {
+      // Ignore storage errors
+    }
+    const socket = socketRef.current;
+    if (socket?.connected) {
+      socket.emit('lobby-set-name', { name: cleanName });
+      flashNote(`နာမည်ကို "${cleanName}" သို့ ပြောင်းလဲလိုက်ပါပြီ။`);
+    }
+  }, [flashNote, nameInput]);
+
+  const handleRefreshLobby = useCallback(() => {
+    const socket = socketRef.current;
+    if (!socket) return;
+    if (socket.connected) {
+      socket.emit('lobby-join', {
+        name: playerNameRef.current || loadSavedPlayerName() || 'ကစားသမား',
+        sessionId: getSessionId(),
+      });
+      flashNote('Online စာရင်းကို ပြန်လည်စစ်ဆေးနေပါသည်။');
+    } else {
+      socket.connect();
+    }
+  }, [flashNote]);
 
   const handleChallengePlayer = useCallback(
     (targetSocketId: string) => {
@@ -930,18 +1044,30 @@ export default function App() {
     [flashNote]
   );
 
-  const handleRespondChallenge = useCallback((accept: boolean) => {
-    const socket = socketRef.current;
-    const incoming = incomingChallenge;
-    setIncomingChallenge(null);
-    if (!socket?.connected || !incoming) return;
-    socket.emit('respond-challenge', {
-      challengerSocketId: incoming.challengerSocketId,
-      accept,
-    });
-  }, [incomingChallenge]);
+  const handleCancelChallenge = useCallback(() => {
+    const targetSocketId = outgoingChallengeTo;
+    setOutgoingChallengeTo(null);
+    if (targetSocketId && socketRef.current?.connected) {
+      socketRef.current.emit('cancel-challenge', { targetSocketId });
+    }
+  }, [outgoingChallengeTo]);
+
+  const handleRespondChallenge = useCallback(
+    (accept: boolean) => {
+      const socket = socketRef.current;
+      const incoming = incomingChallenge;
+      setIncomingChallenge(null);
+      if (!socket?.connected || !incoming) return;
+      socket.emit('respond-challenge', {
+        challengerSocketId: incoming.challengerSocketId,
+        accept,
+      });
+    },
+    [incomingChallenge]
+  );
 
   const connectToRoomCode = useCallback((code: string) => {
+    preferredRoleRef.current = null;
     setPlayMode('online');
     setLobbyOpen(false);
     setRoomInput(code);
@@ -969,6 +1095,8 @@ export default function App() {
   }, []);
 
   const handleSwitchToSolo = useCallback(() => {
+    preferredRoleRef.current = null;
+    setOpponentName(null);
     setPlayMode('solo');
     setLobbyOpen(false);
     setOutgoingChallengeTo(null);
@@ -978,6 +1106,7 @@ export default function App() {
     hasJoinedOnceRef.current = false;
     activeRoomRef.current = null;
     setPlayersOnline({ B: false, W: false });
+    clearRoomQueryParam();
     if (socketRef.current?.connected) {
       socketRef.current.emit('leave-room');
       socketRef.current.disconnect();
@@ -1002,7 +1131,7 @@ export default function App() {
 
     const result = await shareRoom(code, link);
     if (result === 'shared') {
-      flashNote(`Shared room ${code}`);
+      flashNote(`Room ${code} ကို မျှဝေပြီးပါပြီ။`);
     } else if (result === 'copied') {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 1800);
@@ -1015,13 +1144,13 @@ export default function App() {
       const match = text.match(/[?&]room=([A-Za-z0-9_-]+)/i);
       const code = normalizeRoomCode(match ? match[1] : text);
       if (!code) {
-        flashNote('Clipboard does not contain a valid room code.');
+        flashNote('Clipboard ထဲတွင် မှန်ကန်သော Room Code မရှိပါ။');
         return;
       }
       setRoomInput(code);
-      flashNote(`Pasted room ${code}`);
+      flashNote(`Room ${code} ကို ထည့်ပြီးပါပြီ။`);
     } catch {
-      flashNote('Clipboard permission denied.');
+      flashNote('Clipboard ခွင့်ပြုချက် မရပါ။');
     }
   }, [flashNote]);
 
@@ -1037,7 +1166,7 @@ export default function App() {
   const handleReset = useCallback(() => {
     if (isLive) {
       if (role === 'Watch') {
-        flashNote('Watcher mode is read-only.');
+        flashNote('ကြည့်ရှုသူ (Watch) များ ပွဲပြန်စ၍ မရပါ။');
         return;
       }
       const socket = socketRef.current;
@@ -1048,10 +1177,13 @@ export default function App() {
       return;
     }
 
+    const nextStarter: PlayerColor = startingTurnRef.current === 'W' ? 'B' : 'W';
     const fresh = createInitialSnapshot();
-    setBaseSnapshot(fresh);
+    setStartingTurn(nextStarter);
+    startingTurnRef.current = nextStarter;
+    setBaseSnapshot({ ...fresh, turn: nextStarter });
     setBoard(cloneBoard(fresh.board));
-    setTurn(fresh.turn);
+    setTurn(nextStarter);
     setWinner(null);
     setLastMove(null);
     setHistory([]);
@@ -1061,7 +1193,22 @@ export default function App() {
     setActiveGolpeLabel(null);
     setActiveAnimation(null);
     clearSelection();
+    flashNote(
+      `ပွဲအသစ် ပြန်စပါပြီ — ယခုပွဲ ${nextStarter === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အရင်တက်ပါမည်။`
+    );
   }, [clearSelection, flashNote, isLive, role]);
+
+  const handleRematch = useCallback(() => {
+    if (!isLive) {
+      handleReset();
+      return;
+    }
+    const socket = socketRef.current;
+    if (socket?.connected) {
+      socket.emit('rematch');
+      flashNote('Rematch တောင်းဆိုပြီးပါပြီ (အရောင်လဲပြီး အလှည့်ကျ စတက်ပါမည်)။');
+    }
+  }, [flashNote, handleReset, isLive]);
 
   const handleSendChat = useCallback(
     (rawText: string) => {
@@ -1078,6 +1225,7 @@ export default function App() {
         roomCode: code,
         id: msgId,
         senderRole: role,
+        senderName: playerNameRef.current || role,
         text,
         timestamp: Date.now(),
       });
@@ -1132,14 +1280,39 @@ export default function App() {
     });
   }, [history.length, replayIndex]);
 
+  const idleCount = lobbyPlayers.filter((p) => p.status === 'idle').length;
+  const playingCount = lobbyPlayers.filter((p) => p.status === 'playing').length;
+
   return (
     <div lang="my" className="app-shell damas-safe-shell mm-unicode min-h-dvh w-full">
       <header className="app-header mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold">Damas Españolas</h1>
+          <span
+            className={`inline-block h-2.5 w-2.5 rounded-full ${
+              isLive ? 'bg-emerald-600' : isConnecting ? 'bg-amber-500' : 'bg-stone-400'
+            }`}
+            title={isLive ? 'ချိတ်ဆက်ထားသည်' : isConnecting ? 'ချိတ်ဆက်နေသည်' : 'Offline'}
+          />
           {playerName && (
-            <span className="rounded bg-[#efe6d6] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
-              {playerName}
+            <button
+              type="button"
+              onClick={() => {
+                setNameInput(playerName);
+                setEditingName(true);
+                setLobbyOpen(true);
+              }}
+              className="rounded bg-[#efe6d6] px-2 py-0.5 text-xs font-medium text-[#3b281b]"
+            >
+              {playerName} (ပြင်ရန်)
+            </button>
+          )}
+          <span className="rounded bg-[#efe6d6] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
+            စတက်: {startingTurn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'}
+          </span>
+          {opponentName && isLive && (
+            <span className="rounded bg-[#e8dcc8] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
+              ပြိုင်ဘက်: {opponentName}
             </span>
           )}
           {activeGolpeLabel && (
@@ -1152,7 +1325,9 @@ export default function App() {
           <button
             type="button"
             onClick={handleSwitchToSolo}
-            className={playMode === 'solo' && !isLive && !lobbyOpen ? 'font-semibold underline' : 'opacity-75'}
+            className={
+              playMode === 'solo' && !isLive && !lobbyOpen ? 'font-semibold underline' : 'opacity-75'
+            }
           >
             Solo
           </button>
@@ -1183,14 +1358,43 @@ export default function App() {
               onClick={() => handleRespondChallenge(true)}
               className="rounded bg-[#2f6f4e] px-3 py-1 font-medium text-white"
             >
-              Accept
+              လက်ခံမယ်
             </button>
             <button
               type="button"
               onClick={() => handleRespondChallenge(false)}
               className="rounded bg-[#8c3b3b] px-3 py-1 font-medium text-white"
             >
-              Decline
+              ငြင်းမယ်
+            </button>
+          </div>
+        </div>
+      )}
+
+      {displayedState.winner !== null && isLive && (
+        <div className="mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2 rounded border border-[#8c6d46] bg-[#f5ecdc] px-3 py-2 text-sm text-[#2b1d12]">
+          <span>
+            ပွဲပြီးပါပြီ —{' '}
+            {displayedState.winner === 'DRAW'
+              ? 'သရေပွဲ'
+              : displayedState.winner === 'W'
+                ? `အဖြူ (W) ${seatNames.W ? `(${seatNames.W})` : ''} အနိုင်ရသည်`
+                : `အနက် (B) ${seatNames.B ? `(${seatNames.B})` : ''} အနိုင်ရသည်`}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRematch}
+              className="rounded bg-[#2f6f4e] px-3 py-1 font-medium text-white"
+            >
+              Rematch (အရောင်လဲပြီး ထပ်ကစားမယ်)
+            </button>
+            <button
+              type="button"
+              onClick={handleEnterLobby}
+              className="rounded border border-[#3b281b] px-3 py-1 font-medium text-[#3b281b]"
+            >
+              Lobby သို့ ပြန်သွားမယ်
             </button>
           </div>
         </div>
@@ -1198,22 +1402,47 @@ export default function App() {
 
       {lobbyOpen && !isLive ? (
         <section className="mx-auto mb-3 w-full max-w-[1040px] rounded-lg border border-[#d6c7b2] bg-[#faf5ec] p-4 text-[#2b1d12]">
-          <h2 className="mb-2 text-base font-semibold">Online Lobby (Code မလိုပါ)</h2>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Online Lobby (Code မလိုပါ)</h2>
+            <div className="flex items-center gap-2 text-xs">
+              <span>အားနေသူ: {idleCount}</span>
+              <span>•</span>
+              <span>ကစားနေသူ: {playingCount}</span>
+              <button
+                type="button"
+                onClick={handleRefreshLobby}
+                className="rounded border border-[#c7b398] bg-white px-2 py-0.5 font-medium"
+              >
+                Refresh
+              </button>
+            </div>
+          </div>
+
           <div className="mb-3 flex flex-wrap gap-2">
             <input
               type="text"
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
-              placeholder="သင့်နာမည် ထည့်ပါ (ဥပမာ Ko Zaw)"
+              placeholder="သင့်နာမည် ထည့်ပါ (ဥပမာ ကိုဇော်)"
               className="min-w-[200px] flex-1 rounded border border-[#c7b398] bg-white px-3 py-1.5 text-sm"
             />
-            <button
-              type="button"
-              onClick={handleEnterLobby}
-              className="rounded bg-[#3b281b] px-4 py-1.5 text-sm font-medium text-white"
-            >
-              Enter Lobby
-            </button>
+            {editingName ? (
+              <button
+                type="button"
+                onClick={handleSaveEditedName}
+                className="rounded bg-[#2f6f4e] px-4 py-1.5 text-sm font-medium text-white"
+              >
+                နာမည်သိမ်းမယ်
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleEnterLobby}
+                className="rounded bg-[#3b281b] px-4 py-1.5 text-sm font-medium text-white"
+              >
+                Lobby ဝင်မယ်
+              </button>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -1237,14 +1466,26 @@ export default function App() {
                       </span>
                     </div>
                     {p.status === 'idle' ? (
-                      <button
-                        type="button"
-                        disabled={outgoingChallengeTo === p.socketId}
-                        onClick={() => handleChallengePlayer(p.socketId)}
-                        className="rounded bg-[#d96b27] px-3 py-1 font-medium text-white disabled:opacity-60"
-                      >
-                        {outgoingChallengeTo === p.socketId ? 'Waiting...' : 'Challenge'}
-                      </button>
+                      outgoingChallengeTo === p.socketId ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs opacity-75">စောင့်နေသည်...</span>
+                          <button
+                            type="button"
+                            onClick={handleCancelChallenge}
+                            className="rounded bg-[#8c3b3b] px-3 py-1 font-medium text-white"
+                          >
+                            ပယ်ဖျက်မယ်
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleChallengePlayer(p.socketId)}
+                          className="rounded bg-[#d96b27] px-3 py-1 font-medium text-white"
+                        >
+                          စိန်ခေါ်မယ်
+                        </button>
+                      )
                     ) : (
                       p.roomCode && (
                         <button
@@ -1252,7 +1493,7 @@ export default function App() {
                           onClick={() => connectToRoomCode(p.roomCode!)}
                           className="rounded border border-[#3b281b] px-3 py-1 font-medium text-[#3b281b]"
                         >
-                          Watch
+                          ကြည့်မယ်
                         </button>
                       )
                     )}
@@ -1285,6 +1526,27 @@ export default function App() {
           whiteOnline={playersOnline.W}
           blackOnline={playersOnline.B}
         />
+
+        {isLive && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#e3d7c6] bg-[#faf5ec] px-3 py-1.5 text-xs text-[#3b281b]">
+            <div>
+              <strong>B:</strong> {seatNames.B || (playersOnline.B ? 'ရှိသည်' : 'မရှိ')} •{' '}
+              <strong>W:</strong> {seatNames.W || (playersOnline.W ? 'ရှိသည်' : 'မရှိ')}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {QUICK_CHATS.map((phrase) => (
+                <button
+                  key={phrase}
+                  type="button"
+                  onClick={() => handleSendChat(phrase)}
+                  className="rounded border border-[#c7b398] bg-white px-2 py-0.5 font-medium"
+                >
+                  {phrase}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <main className="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
           <Board
