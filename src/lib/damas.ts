@@ -499,9 +499,17 @@ export function applyMove(board: BoardMap, move: DamasMove): BoardMap {
 export function findMatchingLegalMove(
   board: BoardMap,
   turn: PlayerColor,
-  path: number[]
+  candidate: number[] | { from: number; to: number; path?: number[] }
 ): DamasMove | null {
-  if (!Array.isArray(path) || path.length < 2) return null;
+  const path = Array.isArray(candidate)
+    ? candidate
+    : Array.isArray(candidate?.path) && candidate.path.length >= 2
+      ? candidate.path
+      : candidate && typeof candidate.from === 'number' && typeof candidate.to === 'number'
+        ? [candidate.from, candidate.to]
+        : null;
+
+  if (!path || path.length < 2) return null;
   const legal = getLegalMoves(board, turn);
   const key = path.join(',');
   const exact = legal.find((m) => m.path.join(',') === key);
