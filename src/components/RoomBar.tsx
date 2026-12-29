@@ -70,6 +70,10 @@ export function RoomBar({
         onSubmit={handleSubmit}
         className="teak-panel flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl px-2 py-1.5 sm:gap-2 sm:overflow-visible sm:px-2.5 sm:py-2"
       >
+        <span className="hidden shrink-0 rounded-lg border border-[#d9a758]/35 bg-[#24160e] px-2.5 py-1.5 text-xs font-bold tracking-wide text-amber-300 md:inline-flex">
+          ကျားကွက်၃၂
+        </span>
+
         <input
           type="text"
           value={roomInput}
@@ -180,6 +184,7 @@ export function RoomBar({
       {/* Status & presence row */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1 font-mono text-[11px] tabular-nums text-[#cbb9a2] sm:text-xs">
         <p className="min-w-0 truncate">
+          <span className="font-sans font-semibold text-amber-300/90 md:hidden">ကျားကွက်၃၂ · </span>
           <span>သင်: </span>
           <span className="font-semibold text-[#f8eedf]">{role}</span>
           <span aria-hidden="true"> · </span>
@@ -195,6 +200,7 @@ export function RoomBar({
             <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px]">
               <span
                 title={whiteName ? `အဖြူ (W): ${whiteName}` : 'အဖြူ (W)'}
+                aria-label={whiteName ? `White player ${whiteName}` : 'White player'}
                 className={
                   resolvedWhiteOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
                 }
@@ -203,6 +209,7 @@ export function RoomBar({
               </span>
               <span
                 title={blackName ? `အနက် (B): ${blackName}` : 'အနက် (B)'}
+                aria-label={blackName ? `Black player ${blackName}` : 'Black player'}
                 className={
                   resolvedBlackOnline ? 'font-semibold text-emerald-300' : 'text-[#8f7962]'
                 }
