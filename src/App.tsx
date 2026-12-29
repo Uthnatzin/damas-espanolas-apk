@@ -66,7 +66,20 @@ interface PeerEventPayload {
   label?: string;
 }
 
+interface LobbyPlayerItem {
+  socketId: string;
+  name: string;
+  status: 'idle' | 'playing';
+  roomCode: string | null;
+}
+
+interface IncomingChallenge {
+  challengerSocketId: string;
+  challengerName: string;
+}
+
 const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
+const PLAYER_NAME_KEY = 'damas_player_name_v1';
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -86,6 +99,15 @@ function getInitialRoomFromUrl(): string {
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, '')
     .slice(0, 20);
+}
+
+function loadSavedPlayerName(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (localStorage.getItem(PLAYER_NAME_KEY) || '').trim().slice(0, 24);
+  } catch {
+    return '';
+  }
 }
 
 export default function App() {
@@ -111,6 +133,14 @@ export default function App() {
   const [isPlayingReplay, setIsPlayingReplay] = useState(false);
   const [activeGolpeLabel, setActiveGolpeLabel] = useState<string | null>(null);
 
+  const [playerName, setPlayerName] = useState<string>(() => loadSavedPlayerName());
+  const [nameInput, setNameInput] = useState<string>(() => loadSavedPlayerName());
+  const [lobbyOpen, setLobbyOpen] = useState<boolean>(() => !getInitialRoomFromUrl());
+  const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayerItem[]>([]);
+  const [mySocketId, setMySocketId] = useState<string | null>(null);
+  const [outgoingChallengeTo, setOutgoingChallengeTo] = useState<string | null>(null);
+  const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallenge | null>(null);
+
   const [roomInput, setRoomInput] = useState(() => getInitialRoomFromUrl());
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [isLive, setIsLive] = useState(false);
@@ -131,6 +161,7 @@ export default function App() {
 
   const socketRef = useRef<Socket | null>(null);
   const activeRoomRef = useRef<string | null>(null);
+  const playerNameRef = useRef(playerName);
   const versionRef = useRef(0);
   const animSeqRef = useRef(0);
   const mutedRef = useRef(muted);
@@ -142,6 +173,7 @@ export default function App() {
   mutedRef.current = muted;
   activeRoomRef.current = activeRoomCode;
   chatOpenRef.current = chatOpen;
+  playerNameRef.current = playerName;
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -285,6 +317,9 @@ export default function App() {
     (payload: RoomStatePayload) => {
       versionRef.current = payload.version;
       setPlayMode('online');
+      setLobbyOpen(false);
+      setOutgoingChallengeTo(null);
+      setIncomingChallenge(null);
       setActiveRoomCode(payload.roomCode);
       setRecentRooms(saveRecentRoom(payload.roomCode));
       setIsLive(true);
@@ -314,16 +349,34 @@ export default function App() {
     const socket = createDamasSocket();
     socketRef.current = socket;
 
+    const emitLobbyJoinIfNeeded = () => {
+      const savedName = (playerNameRef.current || loadSavedPlayerName() || '').trim();
+      if (!savedName) return;
+      socket.emit('lobby-join', {
+        name: savedName,
+        sessionId: getSessionId(),
+      });
+    };
+
     const handleConnect = () => {
+      setMySocketId(socket.id ?? null);
+      emitLobbyJoinIfNeeded();
       const target = activeRoomRef.current;
       if (target) {
-        socket.emit('join-room', { roomCode: target, sessionId: getSessionId() });
+        socket.emit('join-room', {
+          roomCode: target,
+          sessionId: getSessionId(),
+          name: playerNameRef.current || undefined,
+        });
       }
     };
 
     const handleDisconnect = () => {
+      setMySocketId(null);
       setIsLive(false);
       setIsConnecting(false);
+      setOutgoingChallengeTo(null);
+      setIncomingChallenge(null);
       setPlayersOnline({ B: false, W: false });
       if (hasJoinedOnceRef.current) {
         flashNote('Online ချိတ်ဆက်မှု ပြတ်တောက်သွားပါပြီ။');
@@ -338,6 +391,63 @@ export default function App() {
       setPlayersOnline({ B: false, W: false });
       setPlayMode('solo');
       flashNote('Server မရပါ။ Offline Solo mode ဖြင့် ဆက်လက်လေ့ကျင့်နိုင်ပါသည်။');
+    };
+
+    const handleLobbyJoined = (payload?: { socketId?: string }) => {
+      if (payload?.socketId) setMySocketId(payload.socketId);
+    };
+
+    const handleLobbyUpdate = (payload?: { players?: LobbyPlayerItem[] }) => {
+      if (Array.isArray(payload?.players)) {
+        setLobbyPlayers(payload.players);
+      }
+    };
+
+    const handleChallengeReceived = (payload?: IncomingChallenge) => {
+      if (!payload?.challengerSocketId) return;
+      setIncomingChallenge({
+        challengerSocketId: payload.challengerSocketId,
+        challengerName: payload.challengerName || 'Player',
+      });
+      flashNote(`${payload.challengerName || 'Player'} က စိန်ခေါ်နေပါသည်။`);
+    };
+
+    const handleChallengeDeclined = (payload?: { byName?: string }) => {
+      setOutgoingChallengeTo(null);
+      flashNote(`${payload?.byName || 'Player'} က စိန်ခေါ်မှုကို ငြင်းပယ်လိုက်ပါသည်။`);
+    };
+
+    const handleChallengeError = (payload?: { reason?: string }) => {
+      setOutgoingChallengeTo(null);
+      flashNote(payload?.reason || 'စိန်ခေါ်မှု မအောင်မြင်ပါ။');
+    };
+
+    const handleChallengeMatched = (payload?: {
+      roomCode?: string;
+      opponentName?: string;
+    }) => {
+      setOutgoingChallengeTo(null);
+      setIncomingChallenge(null);
+      const code = normalizeRoomCode(payload?.roomCode || '');
+      if (!code) return;
+      setPlayMode('online');
+      setLobbyOpen(false);
+      setRoomInput(code);
+      activeRoomRef.current = code;
+      setActiveRoomCode(code);
+      versionRef.current = 0;
+      setIsConnecting(true);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', code);
+      window.history.replaceState({}, '', url.toString());
+
+      flashNote(`${payload?.opponentName || 'Opponent'} နဲ့ ချိတ်ဆက်နေပါပြီ...`);
+      socket.emit('join-room', {
+        roomCode: code,
+        sessionId: getSessionId(),
+        name: playerNameRef.current || undefined,
+      });
     };
 
     const handleRoomState = (payload: RoomStatePayload) => {
@@ -454,6 +564,12 @@ export default function App() {
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
     socket.on('connect_error', handleConnectError);
+    socket.on('lobby-joined', handleLobbyJoined);
+    socket.on('lobby-update', handleLobbyUpdate);
+    socket.on('challenge-received', handleChallengeReceived);
+    socket.on('challenge-declined', handleChallengeDeclined);
+    socket.on('challenge-error', handleChallengeError);
+    socket.on('challenge-matched', handleChallengeMatched);
     socket.on('room-state', handleRoomState);
     socket.on('peer-joined', handlePeerJoined);
     socket.on('player-joined', handlePeerJoined);
@@ -470,7 +586,10 @@ export default function App() {
       setActiveRoomCode(initialRoom);
       setRoomInput(initialRoom);
       setPlayMode('online');
+      setLobbyOpen(false);
       setIsConnecting(true);
+      socket.connect();
+    } else if (loadSavedPlayerName()) {
       socket.connect();
     }
 
@@ -478,6 +597,12 @@ export default function App() {
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
       socket.off('connect_error', handleConnectError);
+      socket.off('lobby-joined', handleLobbyJoined);
+      socket.off('lobby-update', handleLobbyUpdate);
+      socket.off('challenge-received', handleChallengeReceived);
+      socket.off('challenge-declined', handleChallengeDeclined);
+      socket.off('challenge-error', handleChallengeError);
+      socket.off('challenge-matched', handleChallengeMatched);
       socket.off('room-state', handleRoomState);
       socket.off('peer-joined', handlePeerJoined);
       socket.off('player-joined', handlePeerJoined);
@@ -769,8 +894,56 @@ export default function App() {
     ]
   );
 
+  const handleEnterLobby = useCallback(() => {
+    const cleanName = nameInput.replace(/\s+/g, ' ').trim().slice(0, 24) || 'Player';
+    setPlayerName(cleanName);
+    setNameInput(cleanName);
+    playerNameRef.current = cleanName;
+    try {
+      localStorage.setItem(PLAYER_NAME_KEY, cleanName);
+    } catch {
+      // Ignore storage errors
+    }
+
+    setPlayMode('online');
+    setLobbyOpen(true);
+
+    const socket = socketRef.current;
+    if (!socket) return;
+    if (socket.connected) {
+      socket.emit('lobby-join', { name: cleanName, sessionId: getSessionId() });
+    } else {
+      socket.connect();
+    }
+  }, [nameInput]);
+
+  const handleChallengePlayer = useCallback(
+    (targetSocketId: string) => {
+      const socket = socketRef.current;
+      if (!socket?.connected) {
+        flashNote('Lobby ထဲ အရင် ချိတ်ဆက်ပါ။');
+        return;
+      }
+      setOutgoingChallengeTo(targetSocketId);
+      socket.emit('challenge-player', { targetSocketId });
+    },
+    [flashNote]
+  );
+
+  const handleRespondChallenge = useCallback((accept: boolean) => {
+    const socket = socketRef.current;
+    const incoming = incomingChallenge;
+    setIncomingChallenge(null);
+    if (!socket?.connected || !incoming) return;
+    socket.emit('respond-challenge', {
+      challengerSocketId: incoming.challengerSocketId,
+      accept,
+    });
+  }, [incomingChallenge]);
+
   const connectToRoomCode = useCallback((code: string) => {
     setPlayMode('online');
+    setLobbyOpen(false);
     setRoomInput(code);
     activeRoomRef.current = code;
     setActiveRoomCode(code);
@@ -785,7 +958,11 @@ export default function App() {
 
     setIsConnecting(true);
     if (socket.connected) {
-      socket.emit('join-room', { roomCode: code, sessionId: getSessionId() });
+      socket.emit('join-room', {
+        roomCode: code,
+        sessionId: getSessionId(),
+        name: playerNameRef.current || undefined,
+      });
     } else {
       socket.connect();
     }
@@ -793,6 +970,9 @@ export default function App() {
 
   const handleSwitchToSolo = useCallback(() => {
     setPlayMode('solo');
+    setLobbyOpen(false);
+    setOutgoingChallengeTo(null);
+    setIncomingChallenge(null);
     setIsConnecting(false);
     setIsPlayingReplay(false);
     hasJoinedOnceRef.current = false;
@@ -957,29 +1137,131 @@ export default function App() {
       <header className="app-header mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-semibold">Damas Españolas</h1>
+          {playerName && (
+            <span className="rounded bg-[#efe6d6] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
+              {playerName}
+            </span>
+          )}
           {activeGolpeLabel && (
             <span className="rounded bg-[#e8dcc8] px-2 py-0.5 text-xs font-medium text-[#3b281b]">
               {activeGolpeLabel}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-3 text-sm">
           <button
             type="button"
             onClick={handleSwitchToSolo}
-            className={playMode === 'solo' && !isLive ? 'font-semibold underline' : 'opacity-75'}
+            className={playMode === 'solo' && !isLive && !lobbyOpen ? 'font-semibold underline' : 'opacity-75'}
           >
             Solo
           </button>
           <button
             type="button"
-            onClick={handleJoinRoom}
-            className={isLive ? 'font-semibold underline' : 'opacity-75'}
+            onClick={handleEnterLobby}
+            className={lobbyOpen || isLive ? 'font-semibold underline' : 'opacity-75'}
           >
-            Online
+            Lobby ({lobbyPlayers.length})
           </button>
         </div>
       </header>
+
+      {statusNote && (
+        <div className="mx-auto mb-2 w-full max-w-[1040px] rounded bg-[#fff7e6] px-3 py-1.5 text-sm text-[#5c3d1e]">
+          {statusNote}
+        </div>
+      )}
+
+      {incomingChallenge && (
+        <div className="mx-auto mb-2 flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-2 rounded border border-[#b88b4a] bg-[#fff4d6] px-3 py-2 text-sm text-[#3b281b]">
+          <span>
+            <strong>{incomingChallenge.challengerName}</strong> က စိန်ခေါ်နေပါသည်။
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleRespondChallenge(true)}
+              className="rounded bg-[#2f6f4e] px-3 py-1 font-medium text-white"
+            >
+              Accept
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRespondChallenge(false)}
+              className="rounded bg-[#8c3b3b] px-3 py-1 font-medium text-white"
+            >
+              Decline
+            </button>
+          </div>
+        </div>
+      )}
+
+      {lobbyOpen && !isLive ? (
+        <section className="mx-auto mb-3 w-full max-w-[1040px] rounded-lg border border-[#d6c7b2] bg-[#faf5ec] p-4 text-[#2b1d12]">
+          <h2 className="mb-2 text-base font-semibold">Online Lobby (Code မလိုပါ)</h2>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder="သင့်နာမည် ထည့်ပါ (ဥပမာ Ko Zaw)"
+              className="min-w-[200px] flex-1 rounded border border-[#c7b398] bg-white px-3 py-1.5 text-sm"
+            />
+            <button
+              type="button"
+              onClick={handleEnterLobby}
+              className="rounded bg-[#3b281b] px-4 py-1.5 text-sm font-medium text-white"
+            >
+              Enter Lobby
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            {lobbyPlayers.filter((p) => p.socketId !== mySocketId).length === 0 ? (
+              <p className="text-sm opacity-75">
+                လိုင်းပေါ်မှာ အခြားသူ မရှိသေးပါ။ မိတ်ဆွေကို App ထဲ ဝင်ခိုင်းပါ။
+              </p>
+            ) : (
+              lobbyPlayers
+                .filter((p) => p.socketId !== mySocketId)
+                .map((p) => (
+                  <div
+                    key={p.socketId}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#e3d7c6] bg-white px-3 py-2 text-sm"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span>{p.status === 'idle' ? '🟢' : '🟡'}</span>
+                      <span className="font-medium">{p.name}</span>
+                      <span className="text-xs opacity-70">
+                        {p.status === 'idle' ? 'အားနေသည်' : `ကစားနေသည် (${p.roomCode || ''})`}
+                      </span>
+                    </div>
+                    {p.status === 'idle' ? (
+                      <button
+                        type="button"
+                        disabled={outgoingChallengeTo === p.socketId}
+                        onClick={() => handleChallengePlayer(p.socketId)}
+                        className="rounded bg-[#d96b27] px-3 py-1 font-medium text-white disabled:opacity-60"
+                      >
+                        {outgoingChallengeTo === p.socketId ? 'Waiting...' : 'Challenge'}
+                      </button>
+                    ) : (
+                      p.roomCode && (
+                        <button
+                          type="button"
+                          onClick={() => connectToRoomCode(p.roomCode!)}
+                          className="rounded border border-[#3b281b] px-3 py-1 font-medium text-[#3b281b]"
+                        >
+                          Watch
+                        </button>
+                      )
+                    )}
+                  </div>
+                ))
+            )}
+          </div>
+        </section>
+      ) : null}
 
       <div className="mx-auto w-full max-w-[1040px]">
         <RoomBar
@@ -1003,53 +1285,50 @@ export default function App() {
           whiteOnline={playersOnline.W}
           blackOnline={playersOnline.B}
         />
-      </div>
 
-      <main className="mx-auto mt-3 grid w-full max-w-[1040px] min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,600px)_340px] lg:justify-center">
-        <section className="flex w-full min-w-0 flex-col items-center gap-2">
+        <main className="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
           <Board
             board={displayedState.board}
-            flipped={flipped}
-            canInteract={canInteract}
+            turn={displayedState.turn}
+            winner={displayedState.winner}
+            lastMove={displayedState.lastMove}
             selectedSquare={selectedSquare}
             pendingPath={pendingPath}
             legalMoves={legalMoves}
-            lastMove={displayedState.lastMove}
-            hasMandatoryCapture={hasMandatoryCapture}
+            flipped={flipped}
+            canInteract={canInteract}
             activeAnimation={activeAnimation}
-            onAnimationEnd={handleAnimationEnd}
             onSquareClick={handleSquareClick}
+            onAnimationEnd={handleAnimationEnd}
           />
-        </section>
 
-        <SidePanel
-          board={displayedState.board}
-          turn={displayedState.turn}
-          winner={displayedState.winner}
-          hasMandatoryCapture={hasMandatoryCapture}
-          isLive={isLive}
-          studyMode={studyMode}
-          onToggleStudyMode={handleToggleStudyMode}
-          flipped={flipped}
-          onFlip={() => setFlipped((f) => !f)}
-          onReset={handleReset}
-          canReset={canReset}
-          muted={muted}
-          onToggleMute={() => setMuted((m) => !m)}
-          history={history}
-          replayIndex={replayIndex}
-          onSetReplayIndex={handleSelectReplayIndex}
-          isPlayingReplay={isPlayingReplay}
-          onTogglePlayReplay={handleTogglePlayReplay}
-          chatOpen={chatOpen}
-          chatMessages={chatMessages}
-          unreadChatCount={unreadChatCount}
-          onOpenChat={handleOpenChat}
-          onCloseChat={handleCloseChat}
-          onSendChat={handleSendChat}
-          statusNote={statusNote}
-        />
-      </main>
+          <SidePanel
+            board={displayedState.board}
+            turn={displayedState.turn}
+            winner={displayedState.winner}
+            history={history}
+            replayIndex={replayIndex}
+            isPlayingReplay={isPlayingReplay}
+            studyMode={studyMode}
+            flipped={flipped}
+            muted={muted}
+            isLive={isLive}
+            canReset={canReset}
+            chatOpen={chatOpen}
+            chatMessages={chatMessages}
+            role={role}
+            onToggleFlip={() => setFlipped((f) => !f)}
+            onToggleMute={() => setMuted((m) => !m)}
+            onReset={handleReset}
+            onToggleStudyMode={handleToggleStudyMode}
+            onSelectReplayIndex={handleSelectReplayIndex}
+            onTogglePlayReplay={handleTogglePlayReplay}
+            onOpenChat={handleOpenChat}
+            onCloseChat={handleCloseChat}
+            onSendChat={handleSendChat}
+          />
+        </main>
+      </div>
     </div>
   );
 }
