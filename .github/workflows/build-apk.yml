@@ -73,14 +73,76 @@ jobs:
               print("Updated:", path, size)
           '
 
-      - name: Build Debug APK
+      - name: Decode and verify release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/app/damas-release.jks
+          keytool -list -keystore android/app/damas-release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS"
+
+      - name: Configure release signing in Gradle
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cat << EOF > android/key.properties
+          storeFile=damas-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+          python3 -c '
+          from pathlib import Path
+          import re
+
+          gradle_path = Path("android/app/build.gradle")
+          text = gradle_path.read_text(encoding="utf-8")
+
+          signing_block = """
+          signingConfigs {
+              release {
+                  def kpFile = rootProject.file("key.properties")
+                  if (kpFile.exists()) {
+                      def props = new Properties()
+                      props.load(new FileInputStream(kpFile))
+                      storeFile file(props["storeFile"])
+                      storePassword props["storePassword"]
+                      keyAlias props["keyAlias"]
+                      keyPassword props["keyPassword"]
+                  }
+              }
+          }
+          """
+
+          if "signingConfigs {" not in text and "buildTypes {" in text:
+              text = text.replace("buildTypes {", signing_block + "\n    buildTypes {", 1)
+
+          def add_release_signing(match):
+              block = match.group(0)
+              if "signingConfig" in block:
+                  return block
+              return re.sub(r"(\n\s*\})", r"\n            signingConfig signingConfigs.release\1", block, count=1)
+
+          text = re.sub(r"release\s*\{.*?\n\s*\}", add_release_signing, text, count=1, flags=re.S)
+          gradle_path.write_text(text, encoding="utf-8")
+          '
+
+      - name: Build Signed Release APK & AAB
         working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_android_useAndroidX: "true"
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleRelease bundleRelease --stacktrace
 
-      - name: Upload Debug APK
+      - name: Upload Release APK & AAB
         uses: actions/upload-artifact@v4
         with:
-          name: kyar-kwet-32-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: kyar-kwet-32-release-builds
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
