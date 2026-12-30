@@ -35,6 +35,7 @@ interface LobbyUser {
   socketId: string;
   sessionId: string;
   name: string;
+  avatar: string | null;
   status: LobbyStatus;
   roomCode: string | null;
   updatedAt: number;
@@ -59,6 +60,7 @@ interface SeatHold {
   role: PlayerColor;
   sessionId: string;
   name: string | null;
+  avatar: string | null;
   expiresAt: number;
 }
 
@@ -77,12 +79,15 @@ interface RoomState {
   sessionW: string | null;
   nameB: string | null;
   nameW: string | null;
+  avatarB: string | null;
+  avatarW: string | null;
   seatHolds: Map<PlayerColor, SeatHold>;
   watchers: Set<string>;
   updatedAt: number;
 }
 
 const RECONCILE_GRACE_MS = 1000 * 60 * 2;
+const MAX_AVATAR_BYTES = 100 * 1024; // ~100KB base64 limit
 
 const rooms = new Map<string, RoomState>();
 const socketMeta = new Map<string, { roomCode: string; role: RoomRole; sessionId: string }>();
@@ -105,6 +110,15 @@ function sanitizePlayerName(raw: unknown): string {
   return cleaned || 'ကစားသမား';
 }
 
+function sanitizeAvatar(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!trimmed.startsWith('data:image/')) return null;
+  if (trimmed.length > MAX_AVATAR_BYTES) return null;
+  return trimmed;
+}
+
 function sanitizeMessageId(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
   const cleaned = raw.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
@@ -125,6 +139,7 @@ function serializeLobby() {
     .map((u) => ({
       socketId: u.socketId,
       name: u.name,
+      avatar: u.avatar,
       status: u.status,
       roomCode: u.roomCode,
     }));
@@ -185,6 +200,8 @@ function getOrCreateRoom(code: string): RoomState {
       sessionW: null,
       nameB: null,
       nameW: null,
+      avatarB: null,
+      avatarW: null,
       seatHolds: new Map<PlayerColor, SeatHold>(),
       watchers: new Set<string>(),
       updatedAt: Date.now(),
@@ -201,9 +218,11 @@ function pruneExpiredSeatHolds(room: RoomState, now = Date.now()): void {
       if (role === 'B') {
         room.sessionB = null;
         room.nameB = null;
+        room.avatarB = null;
       } else {
         room.sessionW = null;
         room.nameW = null;
+        room.avatarW = null;
       }
     }
   }
@@ -239,6 +258,10 @@ function serializeRoomState(room: RoomState, yourRole: RoomRole) {
     names: {
       B: room.nameB,
       W: room.nameW,
+    },
+    avatars: {
+      B: room.avatarB,
+      W: room.avatarW,
     },
     watchers: totalParticipants(room),
     version: room.version,
@@ -281,11 +304,13 @@ function leaveCurrentRoom(
         role: 'B',
         sessionId: meta.sessionId,
         name: room.nameB,
+        avatar: room.avatarB,
         expiresAt: now + RECONCILE_GRACE_MS,
       });
     } else {
       room.sessionB = null;
       room.nameB = null;
+      room.avatarB = null;
       room.seatHolds.delete('B');
     }
     room.seatB = null;
@@ -295,11 +320,13 @@ function leaveCurrentRoom(
         role: 'W',
         sessionId: meta.sessionId,
         name: room.nameW,
+        avatar: room.avatarW,
         expiresAt: now + RECONCILE_GRACE_MS,
       });
     } else {
       room.sessionW = null;
       room.nameW = null;
+      room.avatarW = null;
       room.seatHolds.delete('W');
     }
     room.seatW = null;
@@ -365,7 +392,7 @@ setInterval(() => {
 
 async function bootstrap() {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size, lobbyUsers: lobbyUsers.size });
@@ -404,10 +431,10 @@ async function bootstrap() {
       methods: ['GET', 'POST'],
     },
     transports: ['websocket', 'polling'],
+    maxHttpBufferSize: 1e6, // 1MB
   });
 
   io.on('connection', (socket) => {
-    // --- အသစ်ဝင်လာသူကို လက်ရှိစာရင်း ချက်ချင်းပို့ ---
     socket.emit('lobby-update', buildLobbyPayload());
 
     const handleResetRoom = () => {
@@ -437,7 +464,7 @@ async function bootstrap() {
       io.to(room.code).emit('chat-message', {
         id: `sys-reset-${Date.now()}`,
         roomCode: room.code,
-        senderRole: 'Watch',
+        senderRole: 'System',
         senderName: 'စနစ်',
         text: `[စနစ်] ပွဲအသစ် ပြန်စပါပြီ။ ယခုပွဲတွင် ${nextStarter === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} က အရင်တက်ပါမည်။`,
         timestamp: Date.now(),
@@ -465,6 +492,8 @@ async function bootstrap() {
       const prevSessionW = room.sessionW;
       const prevNameB = room.nameB;
       const prevNameW = room.nameW;
+      const prevAvatarB = room.avatarB;
+      const prevAvatarW = room.avatarW;
 
       room.seatB = prevW;
       room.seatW = prevB;
@@ -472,6 +501,8 @@ async function bootstrap() {
       room.sessionW = prevSessionB;
       room.nameB = prevNameW;
       room.nameW = prevNameB;
+      room.avatarB = prevAvatarW;
+      room.avatarW = prevAvatarB;
       room.seatHolds.clear();
 
       const snap = createInitialSnapshot();
@@ -496,7 +527,7 @@ async function bootstrap() {
       io.to(room.code).emit('chat-message', {
         id: `sys-rematch-${Date.now()}`,
         roomCode: room.code,
-        senderRole: 'Watch',
+        senderRole: 'System',
         senderName: 'စနစ်',
         text: `[စနစ်] Rematch စပါပြီ။ အရောင်လဲထားပြီး ${nextStarter === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အရင်တက်ပါမည်။`,
         timestamp: Date.now(),
@@ -512,16 +543,19 @@ async function bootstrap() {
           ? (payload as Record<string, unknown>)
           : {};
       const name = sanitizePlayerName(data.name);
+      const avatar = sanitizeAvatar(data.avatar);
       const sessionId =
         typeof data.sessionId === 'string' && data.sessionId.trim()
           ? data.sessionId.trim().slice(0, 64)
           : socket.id;
 
       const meta = socketMeta.get(socket.id);
+      const existing = lobbyUsers.get(socket.id);
       lobbyUsers.set(socket.id, {
         socketId: socket.id,
         sessionId,
         name,
+        avatar: avatar ?? existing?.avatar ?? null,
         status: meta ? 'playing' : 'idle',
         roomCode: meta ? meta.roomCode : null,
         updatedAt: Date.now(),
@@ -552,6 +586,7 @@ async function bootstrap() {
           socketId: socket.id,
           sessionId: meta?.sessionId ?? socket.id,
           name: cleanName,
+          avatar: null,
           status: meta ? 'playing' : 'idle',
           roomCode: meta ? meta.roomCode : null,
           updatedAt: Date.now(),
@@ -563,6 +598,43 @@ async function bootstrap() {
         if (room) {
           if (room.seatB === socket.id) room.nameB = cleanName;
           if (room.seatW === socket.id) room.nameW = cleanName;
+          room.updatedAt = Date.now();
+          broadcastRoomState(io, room);
+        }
+      }
+
+      broadcastLobby(io);
+    });
+
+    socket.on('lobby-set-avatar', (payload: unknown) => {
+      const data =
+        typeof payload === 'object' && payload !== null
+          ? (payload as Record<string, unknown>)
+          : {};
+      const avatar = sanitizeAvatar(data.avatar);
+      const meta = socketMeta.get(socket.id);
+      const existing = lobbyUsers.get(socket.id);
+
+      if (existing) {
+        existing.avatar = avatar;
+        existing.updatedAt = Date.now();
+      } else {
+        lobbyUsers.set(socket.id, {
+          socketId: socket.id,
+          sessionId: meta?.sessionId ?? socket.id,
+          name: 'ကစားသမား',
+          avatar,
+          status: meta ? 'playing' : 'idle',
+          roomCode: meta ? meta.roomCode : null,
+          updatedAt: Date.now(),
+        });
+      }
+
+      if (meta) {
+        const room = rooms.get(meta.roomCode);
+        if (room) {
+          if (room.seatB === socket.id) room.avatarB = avatar;
+          if (room.seatW === socket.id) room.avatarW = avatar;
           room.updatedAt = Date.now();
           broadcastRoomState(io, room);
         }
@@ -607,6 +679,7 @@ async function bootstrap() {
       io.to(targetSocketId).emit('challenge-received', {
         challengerSocketId: socket.id,
         challengerName: challenger.name,
+        challengerAvatar: challenger.avatar,
       });
     });
 
@@ -664,7 +737,11 @@ async function bootstrap() {
       while (rooms.has(roomCode)) {
         roomCode = createAutoRoomCode();
       }
-      getOrCreateRoom(roomCode);
+      const room = getOrCreateRoom(roomCode);
+      room.nameB = challenger.name;
+      room.avatarB = challenger.avatar;
+      room.nameW = target.name;
+      room.avatarW = target.avatar;
 
       clearChallengesForSocket(challengerSocketId);
       clearChallengesForSocket(socket.id);
@@ -717,6 +794,7 @@ async function bootstrap() {
         typeof data.name === 'string' && data.name.trim()
           ? sanitizePlayerName(data.name)
           : null;
+      const incomingAvatar = sanitizeAvatar(data.avatar);
       const preferredRole: PlayerColor | null =
         data.preferredRole === 'B' || data.preferredRole === 'W' ? data.preferredRole : null;
 
@@ -727,10 +805,12 @@ async function bootstrap() {
 
       const existingLobby = lobbyUsers.get(socket.id);
       const effectiveName = incomingName ?? existingLobby?.name ?? 'ကစားသမား';
+      const effectiveAvatar = incomingAvatar ?? existingLobby?.avatar ?? null;
       lobbyUsers.set(socket.id, {
         socketId: socket.id,
         sessionId,
         name: effectiveName,
+        avatar: effectiveAvatar,
         status: 'playing',
         roomCode,
         updatedAt: Date.now(),
@@ -754,41 +834,49 @@ async function bootstrap() {
         room.seatB = socket.id;
         room.sessionB = sessionId;
         room.nameB = incomingName ?? heldB.name ?? effectiveName;
+        room.avatarB = incomingAvatar ?? heldB.avatar ?? effectiveAvatar;
         room.seatHolds.delete('B');
       } else if (heldW && heldW.sessionId === sessionId && !room.seatW) {
         assignedRole = 'W';
         room.seatW = socket.id;
         room.sessionW = sessionId;
         room.nameW = incomingName ?? heldW.name ?? effectiveName;
+        room.avatarW = incomingAvatar ?? heldW.avatar ?? effectiveAvatar;
         room.seatHolds.delete('W');
       } else if (room.sessionB === sessionId && !room.seatB) {
         assignedRole = 'B';
         room.seatB = socket.id;
         room.nameB = incomingName ?? room.nameB ?? effectiveName;
+        room.avatarB = incomingAvatar ?? room.avatarB ?? effectiveAvatar;
       } else if (room.sessionW === sessionId && !room.seatW) {
         assignedRole = 'W';
         room.seatW = socket.id;
         room.nameW = incomingName ?? room.nameW ?? effectiveName;
+        room.avatarW = incomingAvatar ?? room.avatarW ?? effectiveAvatar;
       } else if (preferredRole === 'B' && !room.seatB && !room.seatHolds.has('B')) {
         assignedRole = 'B';
         room.seatB = socket.id;
         room.sessionB = sessionId;
         room.nameB = effectiveName;
+        room.avatarB = effectiveAvatar;
       } else if (preferredRole === 'W' && !room.seatW && !room.seatHolds.has('W')) {
         assignedRole = 'W';
         room.seatW = socket.id;
         room.sessionW = sessionId;
         room.nameW = effectiveName;
+        room.avatarW = effectiveAvatar;
       } else if (!room.seatB && !room.seatHolds.has('B')) {
         assignedRole = 'B';
         room.seatB = socket.id;
         room.sessionB = sessionId;
         room.nameB = effectiveName;
+        room.avatarB = effectiveAvatar;
       } else if (!room.seatW && !room.seatHolds.has('W')) {
         assignedRole = 'W';
         room.seatW = socket.id;
         room.sessionW = sessionId;
         room.nameW = effectiveName;
+        room.avatarW = effectiveAvatar;
       } else {
         assignedRole = 'Watch';
         room.watchers.add(socket.id);
