@@ -88,6 +88,26 @@ export interface LobbyPlayerItem {
   roomCode: string | null;
 }
 
+export interface LobbyUpdatePayload {
+  players: LobbyPlayerItem[];
+  onlineCount: number;
+  playingCount: number;
+  idleCount: number;
+}
+
+export interface LobbyJoinedPayload {
+  socketId: string;
+  name: string;
+  players: LobbyPlayerItem[];
+  onlineCount: number;
+  playingCount: number;
+  idleCount: number;
+}
+
+export interface LobbyPlayerLeftPayload {
+  name: string;
+}
+
 export interface IncomingChallengePayload {
   challengerSocketId: string;
   challengerName: string;
