@@ -145,6 +145,9 @@ export default function App() {
   const [editingName, setEditingName] = useState<boolean>(false);
   const [lobbyOpen, setLobbyOpen] = useState<boolean>(false);
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayerItem[]>([]);
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [playingCount, setPlayingCount] = useState(0);
+  const [idleCount, setIdleCount] = useState(0);
   const [mySocketId, setMySocketId] = useState<string | null>(null);
   const [outgoingChallengeTo, setOutgoingChallengeTo] = useState<string | null>(null);
   const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallengePayload | null>(null);
@@ -473,13 +476,37 @@ export default function App() {
       flashNote('Server မရပါ။ Offline Solo mode ဖြင့် ဆက်လက်လေ့ကျင့်နိုင်ပါသည်။');
     };
 
-    const handleLobbyJoined = (payload?: { socketId?: string }) => {
+    const handleLobbyJoined = (payload?: {
+      socketId?: string;
+      players?: LobbyPlayerItem[];
+      onlineCount?: number;
+      playingCount?: number;
+      idleCount?: number;
+    }) => {
       if (payload?.socketId) setMySocketId(payload.socketId);
+      if (Array.isArray(payload?.players)) setLobbyPlayers(payload.players);
+      if (typeof payload?.onlineCount === 'number') setOnlineCount(payload.onlineCount);
+      if (typeof payload?.playingCount === 'number') setPlayingCount(payload.playingCount);
+      if (typeof payload?.idleCount === 'number') setIdleCount(payload.idleCount);
     };
 
-    const handleLobbyUpdate = (payload?: { players?: LobbyPlayerItem[] }) => {
+    const handleLobbyUpdate = (payload?: {
+      players?: LobbyPlayerItem[];
+      onlineCount?: number;
+      playingCount?: number;
+      idleCount?: number;
+    }) => {
       if (Array.isArray(payload?.players)) {
         setLobbyPlayers(payload.players);
+      }
+      if (typeof payload?.onlineCount === 'number') setOnlineCount(payload.onlineCount);
+      if (typeof payload?.playingCount === 'number') setPlayingCount(payload.playingCount);
+      if (typeof payload?.idleCount === 'number') setIdleCount(payload.idleCount);
+    };
+
+    const handleLobbyPlayerLeft = (payload?: { name?: string }) => {
+      if (payload?.name) {
+        flashNote(`${payload.name} အော့ဖ်လိုင်းသွားပါပြီ။`);
       }
     };
 
@@ -669,6 +696,7 @@ export default function App() {
     socket.on('connect_error', handleConnectError);
     socket.on('lobby-joined', handleLobbyJoined);
     socket.on('lobby-update', handleLobbyUpdate);
+    socket.on('lobby-player-left', handleLobbyPlayerLeft);
     socket.on('challenge-received', handleChallengeReceived);
     socket.on('challenge-cancelled', handleChallengeCancelled);
     socket.on('challenge-declined', handleChallengeDeclined);
@@ -701,6 +729,7 @@ export default function App() {
       socket.off('connect_error', handleConnectError);
       socket.off('lobby-joined', handleLobbyJoined);
       socket.off('lobby-update', handleLobbyUpdate);
+      socket.off('lobby-player-left', handleLobbyPlayerLeft);
       socket.off('challenge-received', handleChallengeReceived);
       socket.off('challenge-cancelled', handleChallengeCancelled);
       socket.off('challenge-declined', handleChallengeDeclined);
@@ -1242,7 +1271,7 @@ export default function App() {
               <div>
                 <h2 className="text-sm font-bold text-[#f8eedf]">ကစားဖော်ရှာခန်း (စုရပ်)</h2>
                 <p className="text-[11px] text-[#cbb9a2]">
-                  အွန်လိုင်းရှိ ကစားသမား ({lobbyPlayers.length} ဦး)
+                  လိုင်းပေါ် {onlineCount} ဦး · ကစားနေ {playingCount} · အားနေ {idleCount}
                 </p>
               </div>
               <button
