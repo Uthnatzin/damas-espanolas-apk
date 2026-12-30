@@ -73,8 +73,8 @@ const CHALLENGE_TIMEOUT_SEC = 30;
 const QUICK_REPLIES = ['မင်္ဂလာပါ', 'ကောင်းလိုက်တာ', 'နောက်တစ်ပွဲ', 'ကျေးဇူးပါ'];
 
 // === VIBER GROUP CONFIG ===
-// TODO: သင့် Viber Group Link အစစ်ကို ဒီနေရာမှာ ထည့်ပါ
-const VIBER_GROUP_URL = 'https://invite.viber.com/?g2=YOUR_VIBER_GROUP_LINK_HERE';
+const VIBER_GROUP_URL =
+  'https://invite.viber.com/?g2=AQAWLl1CKmswvlet5J04jbkhXALe5x%2F7EPvK4Z%2FS4QIczSNEw6HgdqU%2FVnthPW2W';
 const VIBER_INVITE_TEXT =
   'ကျားကွက်၃၂ (Damas Espanolas) ကစားသမားများ စုစည်းရာ Viber Group သို့ ဝင်ရောက်ရန် ဖိတ်ခေါ်အပ်ပါသည်။';
 
@@ -388,6 +388,15 @@ export default function App() {
       window.open(VIBER_GROUP_URL, '_blank', 'noopener,noreferrer');
     } catch {
       window.location.href = VIBER_GROUP_URL;
+    }
+  }, [flashNote]);
+
+  const copyViberLink = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(VIBER_GROUP_URL);
+      flashNote('Viber Group Link ကို ကူးယူပြီးပါပြီ။');
+    } catch {
+      flashNote('Link ကူးယူ၍ မရပါ။');
     }
   }, [flashNote]);
 
@@ -1560,22 +1569,34 @@ export default function App() {
               </div>
             </div>
 
-            {/* === VIBER GROUP INVITE CARD === */}
+            {/* === VIBER GROUP INVITE CARD (with visible link) === */}
             <div className="rounded-xl border border-purple-400/30 bg-[#1c1324] p-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8eedf]">
-                    <span className="inline-block h-2 w-2 rounded-full bg-purple-500" />
-                    Viber Group ဖိတ်ခေါ်ချက်
-                  </div>
-                  <p className="mt-1 text-[10px] leading-relaxed text-[#cbb9a2]">
-                    {VIBER_INVITE_TEXT}
-                  </p>
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8eedf]">
+                <span className="inline-block h-2 w-2 rounded-full bg-purple-500" />
+                Viber Group ဖိတ်ခေါ်ချက်
+              </div>
+              <p className="mt-1 text-[10px] leading-relaxed text-[#cbb9a2]">
+                {VIBER_INVITE_TEXT}
+              </p>
+
+              <div className="mt-2 rounded-lg border border-purple-400/30 bg-[#140c07] px-2.5 py-2">
+                <div className="break-all font-mono text-[10px] text-purple-200">
+                  {VIBER_GROUP_URL}
                 </div>
+              </div>
+
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyViberLink()}
+                  className="flex-1 rounded-lg border border-purple-400/40 bg-[#24160e] px-3 py-1.5 text-[11px] font-semibold text-purple-200 hover:bg-[#342116] cursor-pointer"
+                >
+                  Link ကူးမယ်
+                </button>
                 <button
                   type="button"
                   onClick={openViberGroup}
-                  className="shrink-0 rounded-lg bg-gradient-to-b from-purple-500 to-purple-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:from-purple-400 hover:to-purple-600 cursor-pointer"
+                  className="flex-1 rounded-lg bg-gradient-to-b from-purple-500 to-purple-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:from-purple-400 hover:to-purple-600 cursor-pointer"
                 >
                   Viber ဝင်မယ်
                 </button>
@@ -1691,16 +1712,30 @@ export default function App() {
               </button>
             </div>
 
-            {/* === VIBER GROUP LINK BANNER === */}
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-purple-400/30 bg-[#231726] px-2.5 py-1.5 text-[10px] text-purple-200">
-              <span className="truncate">Viber Group ထဲ ဝင်ပြီး ကစားဖော်ရှာပါ</span>
-              <button
-                type="button"
-                onClick={openViberGroup}
-                className="shrink-0 rounded bg-purple-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-purple-500 cursor-pointer"
-              >
-                ဝင်မယ်
-              </button>
+            {/* === VIBER GROUP LINK BANNER (with visible link) === */}
+            <div className="rounded-lg border border-purple-400/30 bg-[#231726] px-2.5 py-1.5 text-[10px] text-purple-200">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate">Viber Group ထဲ ဝင်ပြီး ကစားဖော်ရှာပါ</span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void copyViberLink()}
+                    className="rounded bg-purple-900/70 px-2 py-0.5 text-[10px] font-semibold text-purple-100 hover:bg-purple-800 cursor-pointer"
+                  >
+                    ကူးမယ်
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openViberGroup}
+                    className="rounded bg-purple-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-purple-500 cursor-pointer"
+                  >
+                    ဝင်မယ်
+                  </button>
+                </div>
+              </div>
+              <div className="mt-1 break-all font-mono text-[9px] text-purple-300/90">
+                {VIBER_GROUP_URL}
+              </div>
             </div>
 
             {!isLive ? (
@@ -1721,6 +1756,13 @@ export default function App() {
                       {q}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => handleSendChat(`Viber Group: ${VIBER_GROUP_URL}`)}
+                    className="rounded-md border border-purple-400/40 bg-[#231726] px-2.5 py-1 text-[11px] font-medium text-purple-200 hover:bg-[#342116] cursor-pointer"
+                  >
+                    Viber Link ပို့မယ်
+                  </button>
                 </div>
 
                 <div className="damas-scroll flex h-48 flex-col gap-2 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2.5">
