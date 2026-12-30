@@ -82,7 +82,7 @@ interface RoomState {
   updatedAt: number;
 }
 
-const RECONCILE_GRACE_MS = 1000 * 60 * 2; // 2 minutes grace period on disconnect
+const RECONCILE_GRACE_MS = 1000 * 60 * 2;
 
 const rooms = new Map<string, RoomState>();
 const socketMeta = new Map<string, { roomCode: string; role: RoomRole; sessionId: string }>();
@@ -130,8 +130,18 @@ function serializeLobby() {
     }));
 }
 
+function buildLobbyPayload() {
+  const players = serializeLobby();
+  return {
+    players,
+    onlineCount: players.length,
+    playingCount: players.filter((p) => p.status === 'playing').length,
+    idleCount: players.filter((p) => p.status === 'idle').length,
+  };
+}
+
 function broadcastLobby(io: SocketIOServer): void {
-  io.emit('lobby-update', { players: serializeLobby() });
+  io.emit('lobby-update', buildLobbyPayload());
 }
 
 function clearChallengesForSocket(socketId: string): void {
@@ -397,6 +407,9 @@ async function bootstrap() {
   });
 
   io.on('connection', (socket) => {
+    // --- အသစ်ဝင်လာသူကို လက်ရှိစာရင်း ချက်ချင်းပို့ ---
+    socket.emit('lobby-update', buildLobbyPayload());
+
     const handleResetRoom = () => {
       const meta = socketMeta.get(socket.id);
       if (!meta) return;
@@ -514,7 +527,11 @@ async function bootstrap() {
         updatedAt: Date.now(),
       });
 
-      socket.emit('lobby-joined', { socketId: socket.id, name });
+      socket.emit('lobby-joined', {
+        socketId: socket.id,
+        name,
+        ...buildLobbyPayload(),
+      });
       broadcastLobby(io);
     });
 
@@ -671,6 +688,10 @@ async function bootstrap() {
     });
 
     socket.on('lobby-leave', () => {
+      const leftUser = lobbyUsers.get(socket.id);
+      if (leftUser) {
+        io.emit('lobby-player-left', { name: leftUser.name });
+      }
       clearChallengesForSocket(socket.id);
       lobbyUsers.delete(socket.id);
       broadcastLobby(io);
@@ -908,6 +929,10 @@ async function bootstrap() {
     });
 
     socket.on('disconnect', () => {
+      const leftUser = lobbyUsers.get(socket.id);
+      if (leftUser) {
+        io.emit('lobby-player-left', { name: leftUser.name });
+      }
       leaveCurrentRoom(io, socket, { holdSeat: true });
       clearChallengesForSocket(socket.id);
       lobbyUsers.delete(socket.id);
