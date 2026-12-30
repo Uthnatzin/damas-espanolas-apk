@@ -772,4 +772,1014 @@ export default function App() {
     socket.on('disconnect', handleDisconnect);
     socket.on('connect_error', handleConnectError);
     socket.on('lobby-joined', handleLobbyJoined);
-    socket.on('lobby-up
+    socket.on('lobby-update', handleLobbyUpdate);
+    socket.on('lobby-player-left', handleLobbyPlayerLeft);
+    socket.on('challenge-received', handleChallengeReceived);
+    socket.on('challenge-cancelled', handleChallengeCancelled);
+    socket.on('challenge-declined', handleChallengeDeclined);
+    socket.on('challenge-error', handleChallengeError);
+    socket.on('challenge-matched', handleChallengeMatched);
+    socket.on('room-state', handleRoomState);
+    socket.on('peer-joined', handlePeerJoined);
+    socket.on('peer-left', handlePeerLeft);
+    socket.on('watchers-update', handleWatchersUpdate);
+    socket.on('opponent-move', handleOpponentMove);
+    socket.on('move-rejected', handleMoveRejected);
+    socket.on('chat-message', handleChatMessage);
+    socket.on('room-error', handleRoomError);
+
+    const initialRoom = getInitialRoomFromUrl();
+    if (initialRoom) {
+      setPlayMode('online');
+      setLobbyOpen(false);
+      setIsConnecting(true);
+      socket.emit('join-room', {
+        roomCode: initialRoom,
+        sessionId: getSessionId(),
+        name: loadSavedPlayerName() || undefined,
+        avatar: loadSavedAvatar() || undefined,
+      });
+    }
+
+    return () => {
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('connect_error', handleConnectError);
+      socket.off('lobby-joined', handleLobbyJoined);
+      socket.off('lobby-update', handleLobbyUpdate);
+      socket.off('lobby-player-left', handleLobbyPlayerLeft);
+      socket.off('challenge-received', handleChallengeReceived);
+      socket.off('challenge-cancelled', handleChallengeCancelled);
+      socket.off('challenge-declined', handleChallengeDeclined);
+      socket.off('challenge-error', handleChallengeError);
+      socket.off('challenge-matched', handleChallengeMatched);
+      socket.off('room-state', handleRoomState);
+      socket.off('peer-joined', handlePeerJoined);
+      socket.off('peer-left', handlePeerLeft);
+      socket.off('watchers-update', handleWatchersUpdate);
+      socket.off('opponent-move', handleOpponentMove);
+      socket.off('move-rejected', handleMoveRejected);
+      socket.off('chat-message', handleChatMessage);
+      socket.off('room-error', handleRoomError);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [applyRoomState, clearSelection, flashNote, playAlertCue, playMoveSound, triggerMoveAnimation]);
+
+  const joinRoom = useCallback(
+    (rawCode?: string, preferredRole?: PlayerColor) => {
+      const code = normalizeRoomCode(rawCode ?? roomInput) || generateRoomCode();
+      const effectiveName = (playerNameRef.current || loadSavedPlayerName() || 'ကစားသမား').trim();
+      if (!playerNameRef.current) {
+        setPlayerName(effectiveName);
+        setNameInput(effectiveName);
+        savePlayerName(effectiveName);
+      }
+
+      preferredRoleRef.current = preferredRole ?? null;
+      setPlayMode('online');
+      setLobbyOpen(false);
+      setRoomInput(code);
+      activeRoomRef.current = code;
+      setActiveRoomCode(code);
+      versionRef.current = 0;
+      setChatMessages([]);
+      setUnreadChatCount(0);
+      setIsConnecting(true);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', code);
+      window.history.replaceState({}, '', url.toString());
+
+      const socket = socketRef.current;
+      if (!socket) return;
+      if (!socket.connected) {
+        socket.connect();
+      }
+      socket.emit('join-room', {
+        roomCode: code,
+        sessionId: getSessionId(),
+        name: effectiveName,
+        avatar: playerAvatarRef.current || undefined,
+        preferredRole,
+      });
+    },
+    [roomInput]
+  );
+
+  const leaveRoom = useCallback(() => {
+    const socket = socketRef.current;
+    if (socket?.connected) {
+      if (activeRoomRef.current) {
+        socket.emit('leave-room', { roomCode: activeRoomRef.current });
+      }
+      socket.emit('lobby-leave');
+    }
+    hasJoinedOnceRef.current = false;
+    prevWatchersRef.current = 0;
+    preferredRoleRef.current = null;
+    activeRoomRef.current = null;
+    setActiveRoomCode(null);
+    setOpponentName(null);
+    setSeatNames({ B: null, W: null });
+    setSeatAvatars({ B: null, W: null });
+    setPlayersOnline({ B: false, W: false });
+    setWatchers(0);
+    setIsLive(false);
+    setIsConnecting(false);
+    setRole('Watch');
+    setOutgoingChallengeTo(null);
+    setIncomingChallenge(null);
+    setChatOpen(false);
+    setChatDraft('');
+    setChatMessages([]);
+    setUnreadChatCount(0);
+    setPlayMode('solo');
+    clearRoomQueryParam();
+    clearSelection();
+    flashNote('Offline Solo mode သို့ ပြန်ထွက်လိုက်ပါပြီ။');
+  }, [clearSelection, flashNote]);
+
+  const handleSavePlayerName = useCallback(
+    (raw?: string) => {
+      const clean = (raw ?? nameInput).replace(/\s+/g, ' ').trim().slice(0, 24);
+      if (!clean) {
+        flashNote('ကျေးဇူးပြု၍ နာမည်ထည့်ပါ။');
+        return;
+      }
+      setPlayerName(clean);
+      setNameInput(clean);
+      playerNameRef.current = clean;
+      savePlayerName(clean);
+      setEditingName(false);
+
+      const socket = socketRef.current;
+      if (socket) {
+        if (!socket.connected) socket.connect();
+        socket.emit('lobby-join', {
+          name: clean,
+          sessionId: getSessionId(),
+          avatar: playerAvatarRef.current || undefined,
+        });
+        socket.emit('lobby-set-name', { name: clean });
+      }
+      flashNote(`နာမည် "${clean}" ကို သိမ်းဆည်းပြီးပါပြီ။`);
+    },
+    [flashNote, nameInput]
+  );
+
+  const handleAvatarFileChange = useCallback(
+    async (file: File | null | undefined) => {
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        flashNote('ပုံဖိုင်သာ ရွေးပါ။');
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        flashNote('ပုံဆိုဒ် 10MB အောက်သာ ခွင့်ပြုပါသည်။');
+        return;
+      }
+      try {
+        const cropped = await autoCropAvatar(file, 256, 0.85);
+        setPlayerAvatar(cropped);
+        playerAvatarRef.current = cropped;
+        saveAvatar(cropped);
+
+        const socket = socketRef.current;
+        if (socket) {
+          if (!socket.connected) socket.connect();
+          const cleanName = (playerNameRef.current || loadSavedPlayerName() || 'ကစားသမား').trim();
+          socket.emit('lobby-join', {
+            name: cleanName,
+            sessionId: getSessionId(),
+            avatar: cropped,
+          });
+          socket.emit('lobby-set-avatar', { avatar: cropped });
+        }
+        flashNote('ပုံကို အလိုအလျောက် ဖြတ်ပြီး သိမ်းဆည်းပြီးပါပြီ။');
+      } catch {
+        flashNote('ပုံကို ဖတ်၍ မရပါ။');
+      }
+    },
+    [flashNote]
+  );
+
+  const handleOpenLobby = useCallback(() => {
+    setLobbyOpen(true);
+    const socket = socketRef.current;
+    const savedName = (playerNameRef.current || loadSavedPlayerName() || '').trim();
+    if (socket) {
+      if (!socket.connected) socket.connect();
+      if (savedName) {
+        socket.emit('lobby-join', {
+          name: savedName,
+          sessionId: getSessionId(),
+          avatar: playerAvatarRef.current || undefined,
+        });
+      }
+    }
+  }, []);
+
+  const handleChallengePlayer = useCallback(
+    (targetSocketId: string) => {
+      const cleanName = (playerNameRef.current || loadSavedPlayerName() || '').trim();
+      if (!cleanName) {
+        setEditingName(true);
+        flashNote('စိန်ခေါ်ရန် နာမည်အရင်ထည့်ပါ။');
+        return;
+      }
+      const socket = socketRef.current;
+      if (!socket) return;
+      if (!socket.connected) socket.connect();
+      socket.emit('lobby-join', {
+        name: cleanName,
+        sessionId: getSessionId(),
+        avatar: playerAvatarRef.current || undefined,
+      });
+      socket.emit('challenge-player', { targetSocketId });
+      setOutgoingChallengeTo(targetSocketId);
+      flashNote('စိန်ခေါ်မှု ပို့လိုက်ပါပြီ...');
+    },
+    [flashNote]
+  );
+
+  const handleCancelChallenge = useCallback(() => {
+    if (outgoingChallengeTo && socketRef.current?.connected) {
+      socketRef.current.emit('cancel-challenge', { targetSocketId: outgoingChallengeTo });
+    }
+    setOutgoingChallengeTo(null);
+  }, [outgoingChallengeTo]);
+
+  const handleRespondChallenge = useCallback(
+    (accept: boolean) => {
+      if (!incomingChallenge) return;
+      const socket = socketRef.current;
+      if (socket?.connected) {
+        socket.emit('respond-challenge', {
+          challengerSocketId: incomingChallenge.challengerSocketId,
+          accept,
+        });
+      }
+      setIncomingChallenge(null);
+      if (!accept) {
+        flashNote('စိန်ခေါ်မှုကို ငြင်းပယ်လိုက်ပါပြီ။');
+      }
+    },
+    [flashNote, incomingChallenge]
+  );
+
+  const handleCopyLink = useCallback(async () => {
+    const code = normalizeRoomCode(activeRoomCode || roomInput) || generateRoomCode();
+    const res = await shareRoom(code);
+    if (res.ok) {
+      setCopiedLink(true);
+      flashNote(res.method === 'clipboard' ? 'ဖိတ်လင့်ခ် ကူးယူပြီးပါပြီ။' : 'ဖိတ်လင့်ခ် မျှဝေပြီးပါပြီ။');
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } else {
+      flashNote('လင့်ခ် ကူးယူ၍ မရပါ။');
+    }
+  }, [activeRoomCode, flashNote, roomInput]);
+
+  const handlePasteRoomCode = useCallback(async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      const cleaned = normalizeRoomCode(text);
+      if (!cleaned) {
+        flashNote('Clipboard ထဲတွင် Room code မတွေ့ပါ။');
+        return;
+      }
+      setRoomInput(cleaned);
+      flashNote(`Room code ${cleaned} ထည့်ပြီးပါပြီ။`);
+    } catch {
+      flashNote('Clipboard ဖတ်ခွင့် မရပါ။');
+    }
+  }, [flashNote]);
+
+  const displayedBoard = useMemo(() => {
+    if (!studyMode) return board;
+    if (replayIndex <= 0) return baseSnapshot.board;
+    const rec = history[replayIndex - 1];
+    return rec?.boardAfter ?? board;
+  }, [baseSnapshot.board, board, history, replayIndex, studyMode]);
+
+  const displayedTurn = useMemo(() => {
+    if (!studyMode) return turn;
+    if (replayIndex <= 0) return baseSnapshot.turn;
+    const rec = history[replayIndex - 1];
+    return rec ? opponentOf(rec.player) : turn;
+  }, [baseSnapshot.turn, history, replayIndex, studyMode, turn]);
+
+  const legalMoves = useMemo(() => {
+    if (studyMode || winner) return [];
+    return getLegalMoves(board, turn);
+  }, [board, studyMode, turn, winner]);
+
+  const hasMandatoryCapture = useMemo(
+    () => legalMoves.some((m) => m.captures.length > 0),
+    [legalMoves]
+  );
+
+  const canInteract = useMemo(() => {
+    if (studyMode || winner || activeAnimation) return false;
+    if (!isLive) return true;
+    return role === 'W' || role === 'B';
+  }, [activeAnimation, isLive, role, studyMode, winner]);
+
+  const handleSquareClick = useCallback(
+    (sq: number) => {
+      if (!canInteract) return;
+      const piece = board[sq];
+
+      if (selectedSquare === null) {
+        if (!piece || pieceOwner(piece) !== turn) return;
+        if (isLive && role !== turn) {
+          flashNote(`ယခုအလှည့်မှာ ${turn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} ဖြစ်ပါသည်။`);
+          return;
+        }
+        const movesFromSq = legalMoves.filter((m) => m.from === sq);
+        if (movesFromSq.length === 0) return;
+        setSelectedSquare(sq);
+        setPendingPath([sq]);
+        return;
+      }
+
+      if (sq === selectedSquare) {
+        clearSelection();
+        return;
+      }
+
+      const nextPath = pendingPath.length > 0 ? [...pendingPath, sq] : [selectedSquare, sq];
+      const exactMove = legalMoves.find(
+        (m) =>
+          m.from === selectedSquare &&
+          m.to === sq &&
+          (nextPath.length <= 2 ||
+            (m.path.length === nextPath.length &&
+              m.path.every((p, i) => p === nextPath[i])))
+      );
+
+      if (exactMove) {
+        if (isLive && activeRoomRef.current && socketRef.current?.connected) {
+          socketRef.current.emit('make-move', {
+            roomCode: activeRoomRef.current,
+            move: exactMove,
+            expectedVersion: versionRef.current,
+          });
+          clearSelection();
+          return;
+        }
+
+        const nextBoard = applyMove(board, exactMove);
+        const nextTurn = opponentOf(turn);
+        const nextWinner = evaluateWinner(nextBoard, nextTurn);
+        const record: MoveRecord = {
+          ply: history.length + 1,
+          player: turn,
+          move: exactMove,
+          notation: `${exactMove.from}-${exactMove.to}`,
+          boardAfter: cloneBoard(nextBoard),
+          timestamp: Date.now(),
+        };
+
+        setBoard(nextBoard);
+        setTurn(nextTurn);
+        setWinner(nextWinner);
+        setLastMove(exactMove);
+        setHistory((prev) => [...prev, record]);
+        setReplayIndex(history.length + 1);
+        clearSelection();
+        playMoveSound(exactMove);
+        triggerMoveAnimation(exactMove, nextBoard);
+        return;
+      }
+
+      const prefixMatches = legalMoves.some(
+        (m) =>
+          m.from === selectedSquare &&
+          m.path.length > nextPath.length &&
+          nextPath.every((p, i) => m.path[i] === p)
+      );
+      if (prefixMatches) {
+        setPendingPath(nextPath);
+        return;
+      }
+
+      if (piece && pieceOwner(piece) === turn) {
+        const movesFromSq = legalMoves.filter((m) => m.from === sq);
+        if (movesFromSq.length > 0) {
+          setSelectedSquare(sq);
+          setPendingPath([sq]);
+          return;
+        }
+      }
+
+      const matched = findMatchingLegalMove(board, turn, { from: selectedSquare, to: sq });
+      if (matched && !isLive) {
+        const nextBoard = applyMove(board, matched);
+        const nextTurn = opponentOf(turn);
+        const nextWinner = evaluateWinner(nextBoard, nextTurn);
+        const record: MoveRecord = {
+          ply: history.length + 1,
+          player: turn,
+          move: matched,
+          notation: `${matched.from}-${matched.to}`,
+          boardAfter: cloneBoard(nextBoard),
+          timestamp: Date.now(),
+        };
+        setBoard(nextBoard);
+        setTurn(nextTurn);
+        setWinner(nextWinner);
+        setLastMove(matched);
+        setHistory((prev) => [...prev, record]);
+        setReplayIndex(history.length + 1);
+        clearSelection();
+        playMoveSound(matched);
+        triggerMoveAnimation(matched, nextBoard);
+      } else {
+        clearSelection();
+      }
+    },
+    [
+      board,
+      canInteract,
+      clearSelection,
+      flashNote,
+      history.length,
+      isLive,
+      legalMoves,
+      pendingPath,
+      playMoveSound,
+      role,
+      selectedSquare,
+      triggerMoveAnimation,
+      turn,
+    ]
+  );
+
+  const handleReset = useCallback(() => {
+    if (isLive && activeRoomRef.current && socketRef.current?.connected) {
+      socketRef.current.emit('reset-room', { roomCode: activeRoomRef.current });
+      return;
+    }
+    const nextStarter: PlayerColor = startingTurnRef.current === 'W' ? 'B' : 'W';
+    const snap = createInitialSnapshot();
+    setStartingTurn(nextStarter);
+    startingTurnRef.current = nextStarter;
+    setBaseSnapshot({ ...snap, turn: nextStarter });
+    setBoard(snap.board);
+    setTurn(nextStarter);
+    setWinner(null);
+    setLastMove(null);
+    setHistory([]);
+    setReplayIndex(0);
+    setIsPlayingReplay(false);
+    setStudyMode(false);
+    clearSelection();
+    try {
+      localStorage.removeItem(SOLO_SAVE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [clearSelection, isLive]);
+
+  useEffect(() => {
+    if (!isPlayingReplay || history.length === 0) return;
+    const timer = window.setInterval(() => {
+      setReplayIndex((prev) => {
+        if (prev >= history.length) {
+          setIsPlayingReplay(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 650);
+    return () => window.clearInterval(timer);
+  }, [history.length, isPlayingReplay]);
+
+  const handleSendChat = useCallback((text: string) => {
+    const code = activeRoomRef.current;
+    const socket = socketRef.current;
+    if (!code || !socket?.connected) return;
+    const clean = text.trim().slice(0, 300);
+    if (!clean) return;
+    socket.emit('chat-message', {
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      roomCode: code,
+      text: clean,
+    });
+  }, []);
+
+  const canReset = useMemo(() => {
+    if (isLive) return role === 'W' || role === 'B';
+    return history.length > 0 || winner !== null;
+  }, [history.length, isLive, role, winner]);
+
+  const outgoingTargetName = useMemo(
+    () => lobbyPlayers.find((p) => p.socketId === outgoingChallengeTo)?.name || 'ကစားသမား',
+    [lobbyPlayers, outgoingChallengeTo]
+  );
+
+  const myAvatarForSeat = useMemo(() => {
+    if (role === 'B') return seatAvatars.B || playerAvatar;
+    if (role === 'W') return seatAvatars.W || playerAvatar;
+    return null;
+  }, [playerAvatar, role, seatAvatars]);
+
+  return (
+    <div
+      lang="my"
+      className="damas-safe-shell mm-unicode min-h-dvh bg-[#140c07] text-[#f8eedf] selection:bg-amber-400/30"
+    >
+      <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-3">
+        <RoomBar
+          roomInput={roomInput}
+          onRoomInputChange={setRoomInput}
+          onJoinRoom={() => joinRoom()}
+          onLeaveRoom={leaveRoom}
+          onOpenLobby={handleOpenLobby}
+          onCopyLink={() => void handleCopyLink()}
+          onPasteRoomCode={() => void handlePasteRoomCode()}
+          onSelectRecentRoom={(code) => joinRoom(code)}
+          recentRooms={recentRooms}
+          copiedLink={copiedLink}
+          isLive={isLive}
+          isConnecting={isConnecting}
+          role={role}
+          turn={displayedTurn}
+          watchers={watchers}
+          activeRoomCode={activeRoomCode}
+          unreadChatCount={unreadChatCount}
+          onToggleChat={() => {
+            setChatOpen((o) => !o);
+            setUnreadChatCount(0);
+          }}
+          whiteOnline={playersOnline.W}
+          blackOnline={playersOnline.B}
+          whiteName={seatNames.W}
+          blackName={seatNames.B}
+          onlineCount={onlineCount}
+        />
+
+        {/* VS Banner (Online room) */}
+        {isLive && (seatNames.B || seatNames.W || seatAvatars.B || seatAvatars.W || myAvatarForSeat) && (
+          <div className="mx-auto flex w-full max-w-[680px] items-center justify-between gap-2 rounded-xl border border-[#d9a758]/25 bg-[#1a100a] px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 ${
+                  displayedTurn === 'B' ? 'border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.6)]' : 'border-[#d9a758]/30'
+                } bg-[#24160e]`}
+              >
+                {seatAvatars.B || (role === 'B' && playerAvatar) ? (
+                  <img
+                    src={seatAvatars.B || playerAvatar}
+                    alt="B"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="text-sm font-bold text-amber-300">B</span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] text-[#cbb9a2]">အနက် (B)</div>
+                <div className="truncate text-xs font-semibold text-[#f8eedf]">
+                  {seatNames.B || (role === 'B' ? playerName || 'သင်' : 'စောင့်နေသည်...')}
+                </div>
+              </div>
+            </div>
+
+            <div className="shrink-0 text-center">
+              <span className="bg-gradient-to-b from-amber-300 to-amber-600 bg-clip-text text-lg font-extrabold italic text-transparent drop-shadow">
+                VS
+              </span>
+            </div>
+
+            <div className="flex min-w-0 items-center justify-end gap-2">
+              <div className="min-w-0 text-right">
+                <div className="text-[10px] text-[#cbb9a2]">အဖြူ (W)</div>
+                <div className="truncate text-xs font-semibold text-[#f8eedf]">
+                  {seatNames.W || (role === 'W' ? playerName || 'သင်' : 'စောင့်နေသည်...')}
+                </div>
+              </div>
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 ${
+                  displayedTurn === 'W' ? 'border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.6)]' : 'border-[#d9a758]/30'
+                } bg-[#24160e]`}
+              >
+                {seatAvatars.W || (role === 'W' && playerAvatar) ? (
+                  <img
+                    src={seatAvatars.W || playerAvatar}
+                    alt="W"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="text-sm font-bold text-amber-300">W</span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeGolpeLabel && (
+          <div className="rounded-lg border border-amber-400/30 bg-[#2b1c12] px-3 py-1.5 text-xs text-amber-200">
+            လေ့ကျင့်ခန်း: {activeGolpeLabel}
+          </div>
+        )}
+
+        <main className="grid w-full grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex w-full items-center justify-center">
+            <Board
+              board={displayedBoard}
+              flipped={flipped}
+              canInteract={canInteract}
+              selectedSquare={selectedSquare}
+              pendingPath={pendingPath}
+              legalMoves={legalMoves}
+              lastMove={lastMove}
+              hasMandatoryCapture={hasMandatoryCapture}
+              activeAnimation={activeAnimation}
+              onAnimationEnd={handleAnimationEnd}
+              onSquareClick={handleSquareClick}
+            />
+          </div>
+
+          <SidePanel
+            board={displayedBoard}
+            turn={displayedTurn}
+            winner={winner}
+            hasMandatoryCapture={hasMandatoryCapture}
+            history={history}
+            replayIndex={replayIndex}
+            isPlayingReplay={isPlayingReplay}
+            studyMode={studyMode}
+            flipped={flipped}
+            muted={muted}
+            isLive={isLive}
+            canReset={canReset}
+            chatOpen={chatOpen}
+            chatMessages={chatMessages}
+            unreadChatCount={unreadChatCount}
+            role={role}
+            onToggleFlip={() => setFlipped((f) => !f)}
+            onToggleMute={() => setMuted((m) => !m)}
+            onReset={handleReset}
+            onToggleStudyMode={() => {
+              setIsPlayingReplay(false);
+              setStudyMode((s) => {
+                const next = !s;
+                if (next) setReplayIndex(history.length);
+                return next;
+              });
+            }}
+            onSelectReplayIndex={(idx) => {
+              setIsPlayingReplay(false);
+              setStudyMode(true);
+              setReplayIndex(idx);
+            }}
+            onTogglePlayReplay={() => {
+              setStudyMode(true);
+              setIsPlayingReplay((p) => {
+                if (!p && replayIndex >= history.length) {
+                  setReplayIndex(0);
+                }
+                return !p;
+              });
+            }}
+            onOpenChat={() => {
+              setChatOpen(true);
+              setUnreadChatCount(0);
+            }}
+            onCloseChat={() => setChatOpen(false)}
+            onSendChat={handleSendChat}
+            statusNote={
+              statusNote || (opponentName && isLive ? `ပြိုင်ဘက်: ${opponentName}` : null)
+            }
+          />
+        </main>
+      </div>
+
+      {/* Lobby Modal */}
+      {lobbyOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
+          <div className="teak-panel flex max-h-[88dvh] w-full max-w-md flex-col gap-3 overflow-hidden rounded-2xl border border-[#d9a758]/35 p-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#d9a758]/20 pb-2.5">
+              <div>
+                <h2 className="text-sm font-bold text-[#f8eedf]">ကစားဖော်ရှာခန်း (စုရပ်)</h2>
+                <p className="text-[11px] text-[#cbb9a2]">
+                  လိုင်းပေါ် {onlineCount} ဦး · ကစားနေ {playingCount} · အားနေ {idleCount}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLobbyOpen(false)}
+                className="rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+              >
+                ပိတ်မယ်
+              </button>
+            </div>
+
+            {/* Name & Avatar editor */}
+            <div className="rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-3">
+              <div className="mb-2 flex items-center gap-3">
+                <label className="relative flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-[#d9a758]/40 bg-[#24160e] hover:border-amber-400">
+                  {playerAvatar ? (
+                    <img src={playerAvatar} alt="avatar" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="text-[10px] text-[#cbb9a2]">ပုံတင်</span>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                    onChange={(e) => {
+                      void handleAvatarFileChange(e.target.files?.[0]);
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+                <div className="min-w-0 flex-1">
+                  {!editingName && playerName ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 text-xs">
+                        <span className="text-[#cbb9a2]">သင့်နာမည်: </span>
+                        <span className="font-semibold text-amber-300">{playerName}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNameInput(playerName);
+                          setEditingName(true);
+                        }}
+                        className="rounded-lg border border-[#d9a758]/30 bg-[#2b1c12] px-2.5 py-1 text-xs font-medium text-[#f3dfb8] hover:bg-[#3d281b] cursor-pointer"
+                      >
+                        ပြင်မယ်
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleSavePlayerName(nameInput);
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={nameInput}
+                        onChange={(e) => setNameInput(e.target.value)}
+                        placeholder="သင့်နာမည် ထည့်ပါ..."
+                        maxLength={24}
+                        className="h-9 min-w-0 flex-1 rounded-lg border border-[#d9a758]/30 bg-[#140c07] px-3 text-sm text-[#f8eedf] placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="h-9 shrink-0 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
+                      >
+                        သိမ်းမယ်
+                      </button>
+                    </form>
+                  )}
+                  <p className="mt-1 text-[10px] text-[#9e8973]">
+                    ပုံတင်လိုက်ရင် 256×256 စတုရန်း အလိုအလျောက် ဖြတ်ပေးမယ်
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Outgoing challenge banner */}
+            {outgoingChallengeTo && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#362213] px-3 py-2 text-xs text-amber-200">
+                <span>
+                  {outgoingTargetName} ကို စိန်ခေါ်နေပါသည်... ({challengeSecondsLeft}s)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelChallenge}
+                  className="rounded-md bg-[#23150b] px-2 py-1 text-[11px] font-semibold text-amber-300 hover:bg-[#140c07] cursor-pointer"
+                >
+                  ဖျက်မယ်
+                </button>
+              </div>
+            )}
+
+            {/* Player list */}
+            <div className="damas-scroll flex-1 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2">
+              {lobbyPlayers.length === 0 ? (
+                <div className="flex h-36 items-center justify-center text-center text-xs text-[#9e8973]">
+                  လက်ရှိ စုရပ်ထဲ ကစားသမား မရှိသေးပါ။
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {lobbyPlayers.map((p) => {
+                    const isMe = p.socketId === mySocketId;
+                    const canChallenge = !isMe && p.status === 'idle' && !outgoingChallengeTo;
+                    const pAvatar =
+                      (p as unknown as { avatar?: string | null }).avatar ||
+                      (isMe ? playerAvatar : '');
+                    return (
+                      <div
+                        key={p.socketId}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[#d9a758]/15 bg-[#24160e] px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#d9a758]/30 bg-[#140c07]">
+                            {pAvatar ? (
+                              <img src={pAvatar} alt={p.name} className="h-full w-full object-cover" />
+                            ) : (
+                              <span className="text-[10px] font-bold text-amber-300">
+                                {(p.name || '?').slice(0, 1).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`h-2 w-2 rounded-full ${
+                                  p.status === 'idle' ? 'bg-emerald-400' : 'bg-amber-400'
+                                }`}
+                              />
+                              <span className="truncate font-semibold text-[#f8eedf]">
+                                {p.name}
+                                {isMe ? ' (သင်)' : ''}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[10px] text-[#cbb9a2]">
+                              {p.status === 'idle'
+                                ? 'အားနေသည် (စိန်ခေါ်နိုင်)'
+                                : `ကစားနေသည်${p.roomCode ? ` · #${p.roomCode}` : ''}`}
+                            </p>
+                          </div>
+                        </div>
+
+                        {!isMe && (
+                          <button
+                            type="button"
+                            disabled={!canChallenge}
+                            onClick={() => handleChallengePlayer(p.socketId)}
+                            className="shrink-0 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3 py-1.5 text-[11px] font-semibold text-[#23150b] transition-opacity disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                          >
+                            {p.status === 'idle' ? 'စိန်ခေါ်မယ်' : 'ကစားနေ'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Chat Box */}
+      {chatOpen && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[460px] px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[360px] sm:px-0 sm:pb-0"
+          role="dialog"
+          aria-label="Room chat"
+        >
+          <div className="teak-panel flex flex-col gap-2.5 rounded-2xl border border-[#d9a758]/40 p-3 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#d9a758]/20 pb-2">
+              <div className="min-w-0">
+                <h3 className="text-xs font-bold text-[#f8eedf]">အခန်းတွင်း စကားပြော</h3>
+                <p className="text-[10px] text-[#cbb9a2]">
+                  {isLive && activeRoomCode ? `Room #${activeRoomCode}` : 'အော့ဖ်လိုင်း'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChatOpen(false)}
+                className="rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+              >
+                ပိတ်မယ်
+              </button>
+            </div>
+
+            {!isLive ? (
+              <div className="flex h-44 flex-col items-center justify-center gap-1 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] px-4 text-center text-xs text-[#9e8973]">
+                <p className="font-medium text-[#f3dfb8]">Live room မချိတ်ရသေးပါ။</p>
+                <p>စုရပ် သို့မဟုတ် အခန်းကုဒ်နဲ့ ဝင်ပြီးမှ စာတိုပို့လို့ ရပါမည်။</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_REPLIES.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => handleSendChat(q)}
+                      className="rounded-md border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-[11px] font-medium text-[#e9d7bc] hover:border-amber-400/50 hover:bg-[#342116] cursor-pointer"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="damas-scroll flex h-48 flex-col gap-2 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2.5">
+                  {chatMessages.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-xs text-[#9e8973]">
+                      စာတို မရှိသေးပါ။
+                    </div>
+                  ) : (
+                    chatMessages.map((msg) => {
+                      const isSys =
+                        Boolean(msg.isSystem) || (msg.senderRole as string) === 'System';
+                      if (isSys) {
+                        return (
+                          <div
+                            key={msg.id}
+                            className="mx-auto rounded-full border border-amber-400/30 bg-[#362213] px-3 py-0.5 text-[10px] text-amber-200"
+                          >
+                            {msg.text}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          key={msg.id}
+                          className="rounded-lg border border-[#d9a758]/15 bg-[#26180f] px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[#b59f87]">
+                            <span className="truncate font-semibold text-amber-300">
+                              {msg.senderName
+                                ? `${msg.senderName} · ${msg.senderRole}`
+                                : msg.senderRole}
+                            </span>
+                            <span className="font-mono tabular-nums">
+                              {new Date(msg.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <p className="break-words text-[#f8eedf]">{msg.text}</p>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!chatDraft.trim()) return;
+                    handleSendChat(chatDraft);
+                    setChatDraft('');
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={chatDraft}
+                    onChange={(e) => setChatDraft(e.target.value)}
+                    placeholder="စာတိုရိုက်ပါ..."
+                    maxLength={300}
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-[#d9a758]/30 bg-[#1a100a] px-3 text-[16px] text-[#f8eedf] placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none sm:text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatDraft.trim()}
+                    className="h-10 shrink-0 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3.5 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                  >
+                    ပို့မယ်
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Challenge Modal */}
+      {incomingChallenge && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="teak-panel flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-amber-400/45 p-4 text-center shadow-2xl">
+            <h3 className="text-sm font-bold text-amber-300">စိန်ခေါ်မှု ဝင်လာပါပြီ</h3>
+            <p className="text-xs text-[#f8eedf]">
+              <span className="font-semibold text-amber-200">
+                {incomingChallenge.challengerName}
+              </span>{' '}
+              က သင့်ကို ကျားထိုးရန် စိန်ခေါ်နေပါသည်။ ({challengeSecondsLeft}s)
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleRespondChallenge(false)}
+                className="flex-1 rounded-lg border border-[#d9a758]/30 bg-[#24160e] py-2 text-xs font-semibold text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+              >
+                ငြင်းပယ်မယ်
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRespondChallenge(true)}
+                className="flex-1 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 py-2 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
+              >
+                လက်ခံမယ်
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
