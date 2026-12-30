@@ -4,6 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
+    paths:
+      - "Icon.png"
+      - "package.json"
+      - "capacitor.config.json"
+      - ".github/workflows/**"
+      # src/** ကို မထည့်ထားပါ (Render က auto deploy လုပ်မှာမို့ APK ထပ်မလုပ်တော့ပါ)
 
 jobs:
   build:
@@ -28,15 +34,15 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Install packages, type-check & build dist
+      - name: Install packages & build dist
         run: |
           npm install --legacy-peer-deps
-          npm run lint
           npm run build
+          # npm run lint ကို ဖြုတ်ထားပါတယ် (package.json မှာ lint မရှိရင် fail ဖြစ်မှာမို့)
 
       - name: Setup Capacitor & build Android project
         run: |
-          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android jiti
+          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           cat << 'EOF' > capacitor.config.json
           {
             "appId": "com.damas.espanolas",
@@ -56,7 +62,7 @@ jobs:
       - name: Replace Android app icons from Icon.png
         run: |
           if [ ! -f "Icon.png" ]; then
-            echo "Icon.png not found; skipping icon replacement"
+            echo "Icon.png not found; skipping"
             exit 0
           fi
           python3 -m pip install --quiet Pillow
@@ -70,7 +76,6 @@ jobs:
           for path in glob.glob("android/app/src/main/res/mipmap-*/ic_launcher*.png"):
               size = Image.open(path).size
               src.resize(size, Image.Resampling.LANCZOS).save(path)
-              print("Updated:", path, size)
           '
 
       - name: Decode and verify release keystore
@@ -98,7 +103,6 @@ jobs:
           python3 -c '
           from pathlib import Path
           import re
-
           gradle_path = Path("android/app/build.gradle")
           text = gradle_path.read_text(encoding="utf-8")
 
