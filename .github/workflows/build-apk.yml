@@ -5,11 +5,14 @@ on:
   push:
     branches: [ "main" ]
     paths:
+      - "src/**"                 # Web code ပြောင်းရင် Render auto-deploy + APK rebuild
+      - "public/**"
+      - "index.html"
+      - "server.ts"
       - "Icon.png"
       - "package.json"
       - "capacitor.config.json"
       - ".github/workflows/**"
-      # src/** ကို မထည့်ထားပါ (Render က auto deploy လုပ်မှာမို့ APK ထပ်မလုပ်တော့ပါ)
 
 jobs:
   build:
@@ -38,7 +41,6 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
-          # npm run lint ကို ဖြုတ်ထားပါတယ် (package.json မှာ lint မရှိရင် fail ဖြစ်မှာမို့)
 
       - name: Setup Capacitor & build Android project
         run: |
@@ -100,40 +102,52 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-          python3 -c '
+          python3 - << 'PYEOF'
           from pathlib import Path
           import re
+
           gradle_path = Path("android/app/build.gradle")
           text = gradle_path.read_text(encoding="utf-8")
 
+          # Remove any previous signingConfigs block
+          text = re.sub(r"\n\s*signingConfigs\s*\{.*?\n\s*\}\n", "\n", text, count=1, flags=re.S)
+
           signing_block = """
-          signingConfigs {
-              release {
-                  def kpFile = rootProject.file("key.properties")
-                  if (kpFile.exists()) {
-                      def props = new Properties()
-                      props.load(new FileInputStream(kpFile))
-                      storeFile file(props["storeFile"])
-                      storePassword props["storePassword"]
-                      keyAlias props["keyAlias"]
-                      keyPassword props["keyPassword"]
+              signingConfigs {
+                  release {
+                      def kpFile = rootProject.file("key.properties")
+                      if (kpFile.exists()) {
+                          def props = new Properties()
+                          props.load(new FileInputStream(kpFile))
+                          storeFile file(props["storeFile"])
+                          storePassword props["storePassword"]
+                          keyAlias props["keyAlias"]
+                          keyPassword props["keyPassword"]
+                      }
                   }
               }
-          }
           """
 
-          if "signingConfigs {" not in text and "buildTypes {" in text:
+          if "buildTypes {" in text:
               text = text.replace("buildTypes {", signing_block + "\n    buildTypes {", 1)
 
-          def add_release_signing(match):
-              block = match.group(0)
-              if "signingConfig" in block:
-                  return block
-              return re.sub(r"(\n\s*\})", r"\n            signingConfig signingConfigs.release\1", block, count=1)
+          bt_index = text.find("buildTypes {")
+          if bt_index != -1:
+              after_bt = text[bt_index:]
+              rel_match = re.search(r"(release\s*\{)", after_bt)
+              if rel_match:
+                  insert_at = bt_index + rel_match.end()
+                  snippet = after_bt[rel_match.end(): rel_match.end() + 400]
+                  if "signingConfig signingConfigs.release" not in snippet:
+                      text = (
+                          text[:insert_at]
+                          + "\n            signingConfig signingConfigs.release"
+                          + text[insert_at:]
+                      )
 
-          text = re.sub(r"release\s*\{.*?\n\s*\}", add_release_signing, text, count=1, flags=re.S)
           gradle_path.write_text(text, encoding="utf-8")
-          '
+          print(text[-2000:])
+          PYEOF
 
       - name: Build Signed Release APK & AAB
         working-directory: android
