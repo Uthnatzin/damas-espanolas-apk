@@ -26,6 +26,11 @@ export interface SeatNames {
   W?: string | null;
 }
 
+export interface SeatAvatars {
+  B?: string | null;
+  W?: string | null;
+}
+
 export interface RoomStatePayload {
   roomCode: string;
   board: BoardMap;
@@ -37,6 +42,7 @@ export interface RoomStatePayload {
   yourRole: RoomRole;
   players: { B: boolean; W: boolean };
   names?: SeatNames;
+  avatars?: SeatAvatars;
   watchers: number;
   version: number;
 }
@@ -84,6 +90,7 @@ export interface RoomChatPayload {
 export interface LobbyPlayerItem {
   socketId: string;
   name: string;
+  avatar?: string | null;
   status: 'idle' | 'playing';
   roomCode: string | null;
 }
@@ -111,19 +118,32 @@ export interface LobbyPlayerLeftPayload {
 export interface IncomingChallengePayload {
   challengerSocketId: string;
   challengerName: string;
+  challengerAvatar?: string | null;
 }
 
 export interface ChallengeMatchedPayload {
   roomCode: string;
   preferredRole?: PlayerColor;
   opponentName?: string;
+  opponentAvatar?: string | null;
 }
 
 export interface JoinRoomPayload {
   roomCode: string;
   sessionId: string;
   name?: string;
+  avatar?: string;
   preferredRole?: PlayerColor;
+}
+
+export interface LobbyJoinPayload {
+  name: string;
+  sessionId: string;
+  avatar?: string;
+}
+
+export interface LobbySetAvatarPayload {
+  avatar: string | null;
 }
 
 const SESSION_KEY = 'damas_session_id_v1';
