@@ -345,10 +345,10 @@ export default function App() {
           ? saved.history.filter(
               (m) =>
                 m &&
-                typeof m.from === 'number' &&
-                typeof m.to === 'number' &&
-                Array.isArray(m.path) &&
-                m.path.length >= 2 &&
+                typeof m.move?.from === 'number' &&
+                typeof m.move?.to === 'number' &&
+                Array.isArray(m.move?.path) &&
+                m.move.path.length >= 2 &&
                 m.boardAfter &&
                 typeof m.boardAfter === 'object'
             )
@@ -423,3 +423,413 @@ export default function App() {
     },
     [clearSelection]
   );
+
+  useEffect(() => {
+    const socket = createDamasSocket();
+    socketRef.current = socket;
+
+    const emitLobbyJoinIfNeeded = () => {
+      const savedName = (playerNameRef.current || loadSavedPlayerName() || '').trim();
+      if (!savedName) return;
+      socket.emit('lobby-join', {
+        name: savedName,
+        sessionId: getSessionId(),
+      });
+    };
+
+    const handleConnect = () => {
+      setMySocketId(socket.id ?? null);
+      emitLobbyJoinIfNeeded();
+      const target = activeRoomRef.current;
+      if (target) {
+        socket.emit('join-room', {
+          roomCode: target,
+          sessionId: getSessionId(),
+          name: playerNameRef.current || undefined,
+          preferredRole: preferredRoleRef.current || undefined,
+        });
+      }
+    };
+
+    const handleDisconnect = () => {
+      setMySocketId(null);
+      setIsLive(false);
+      setIsConnecting(false);
+      setOutgoingChallengeTo(null);
+      setIncomingChallenge(null);
+      setPlayersOnline({ B: false, W: false });
+      if (hasJoinedOnceRef.current) {
+        flashNote('Online ချိတ်ဆက်မှု ပြတ်တောက်သွားပါပြီ။');
+        pushSystemChat('ချိတ်ဆက်မှု ပြတ်တောက်သွားပါသည်။');
+        playAlertCue('leave');
+      }
+    };
+
+    const handleConnectError = () => {
+      setIsLive(false);
+      setIsConnecting(false);
+      setPlayersOnline({ B: false, W: false });
+      setPlayMode('solo');
+      flashNote('Server မရပါ။ Offline Solo mode ဖြင့် ဆက်လက်လေ့ကျင့်နိုင်ပါသည်။');
+    };
+
+    const handleLobbyJoined = (payload?: { socketId?: string }) => {
+      if (payload?.socketId) setMySocketId(payload.socketId);
+    };
+
+    const handleLobbyUpdate = (payload?: { players?: LobbyPlayerItem[] }) => {
+      if (Array.isArray(payload?.players)) {
+        setLobbyPlayers(payload.players);
+      }
+    };
+
+    const handleChallengeReceived = (payload?: IncomingChallengePayload) => {
+      if (!payload?.challengerSocketId) return;
+      setIncomingChallenge({
+        challengerSocketId: payload.challengerSocketId,
+        challengerName: payload.challengerName || 'ကစားသမား',
+      });
+      playAlertCue('challenge');
+      flashNote(`${payload.challengerName || 'ကစားသမား'} က စိန်ခေါ်နေပါသည်။`);
+    };
+
+    const handleChallengeCancelled = () => {
+      setOutgoingChallengeTo(null);
+      setIncomingChallenge(null);
+      flashNote('စိန်ခေါ်မှုကို ပယ်ဖျက်လိုက်ပါပြီ။');
+    };
+
+    const handleChallengeDeclined = (payload?: { byName?: string }) => {
+      setOutgoingChallengeTo(null);
+      flashNote(`${payload?.byName || 'ကစားသမား'} က စိန်ခေါ်မှုကို ငြင်းပယ်လိုက်ပါသည်။`);
+    };
+
+    const handleChallengeError = (payload?: { reason?: string }) => {
+      setOutgoingChallengeTo(null);
+      flashNote(payload?.reason || 'စိန်ခေါ်မှု မအောင်မြင်ပါ။');
+    };
+
+    const handleChallengeMatched = (payload?: ChallengeMatchedPayload) => {
+      setOutgoingChallengeTo(null);
+      setIncomingChallenge(null);
+      const code = normalizeRoomCode(payload?.roomCode || '');
+      if (!code) return;
+      preferredRoleRef.current = payload?.preferredRole ?? null;
+      setOpponentName(payload?.opponentName || null);
+      setPlayMode('online');
+      setLobbyOpen(false);
+      setRoomInput(code);
+      activeRoomRef.current = code;
+      setActiveRoomCode(code);
+      versionRef.current = 0;
+      setChatMessages([]);
+      setIsConnecting(true);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', code);
+      window.history.replaceState({}, '', url.toString());
+
+      flashNote(`${payload?.opponentName || 'ပြိုင်ဘက်'} နဲ့ ချိတ်ဆက်နေပါပြီ...`);
+      socket.emit('join-room', {
+        roomCode: code,
+        sessionId: getSessionId(),
+        name: playerNameRef.current || undefined,
+        preferredRole: payload?.preferredRole,
+      });
+    };
+
+    const handleRoomState = (payload: RoomStatePayload) => {
+      const hadPrev = hasJoinedOnceRef.current && activeRoomRef.current === payload.roomCode;
+      const prevW = prevWatchersRef.current;
+
+      applyRoomState(payload);
+      hasJoinedOnceRef.current = true;
+      prevWatchersRef.current = payload.watchers;
+
+      if (!hadPrev) {
+        const starterText = payload.startingTurn === 'B' ? 'အနက် (B)' : 'အဖြူ (W)';
+        pushSystemChat(
+          `Room ${payload.roomCode} ချိတ်ဆက်ပြီးပါပြီ (Role: ${payload.yourRole})။ ယခုပွဲ ${starterText} အရင်တက်ပါမည်။`
+        );
+        if (payload.watchers > 1) {
+          flashNote(`တစ်ဖက်ကစားသမား ရှိနေပါပြီ (${payload.watchers} ယောက်)။`);
+          playAlertCue('join');
+        }
+      } else if (payload.watchers > prevW) {
+        flashNote(`ကစားသမားအသစ် ဝင်လာပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat('တစ်ဖက်ကစားသမား Room ထဲ ဝင်လာပါသည်။');
+        playAlertCue('join');
+      } else if (payload.watchers < prevW) {
+        flashNote(`တစ်ဖက်ကစားသမား ထွက်သွားပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat('တစ်ဖက်ကစားသမား Room မှ ထွက်သွားပါသည်။');
+        playAlertCue('leave');
+      }
+    };
+
+    const handlePeerJoined = (payload?: PeerPresencePayload) => {
+      if (payload?.players) setPlayersOnline(payload.players);
+      if (typeof payload?.watchers === 'number') {
+        prevWatchersRef.current = payload.watchers;
+        setWatchers(payload.watchers);
+      }
+      const who = payload?.label || payload?.role || 'ကစားသမား';
+      flashNote(`${who} Online Room ထဲ ချိတ်ဆက်သွားပါပြီ။`);
+      pushSystemChat(`${who} ချိတ်ဆက်ဝင်ရောက်လာပါသည်။`);
+      playAlertCue('join');
+    };
+
+    const handlePeerLeft = (payload?: PeerPresencePayload) => {
+      if (payload?.players) setPlayersOnline(payload.players);
+      if (typeof payload?.watchers === 'number') {
+        prevWatchersRef.current = payload.watchers;
+        setWatchers(payload.watchers);
+      }
+      const who = payload?.label || payload?.role || 'ကစားသမား';
+      flashNote(`${who} Room မှ ထွက်သွားပါပြီ။`);
+      pushSystemChat(`${who} Room မှ ထွက်သွားပါသည်။`);
+      playAlertCue('leave');
+    };
+
+    const handleWatchersUpdate = (payload?: PeerPresencePayload) => {
+      if (payload?.players) setPlayersOnline(payload.players);
+      if (typeof payload?.watchers !== 'number') return;
+      const prev = prevWatchersRef.current;
+      prevWatchersRef.current = payload.watchers;
+      setWatchers(payload.watchers);
+      if (payload.watchers > prev) {
+        flashNote(`Online မှာ ချိတ်မိသူ တိုးလာပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat(`Room ထဲ ချိတ်ဆက်သူ ${payload.watchers} ယောက် ရှိပါသည်။`);
+        playAlertCue('join');
+      } else if (payload.watchers < prev) {
+        flashNote(`တစ်ဖက်မှ ထွက်သွားပါပြီ (${payload.watchers} ယောက်)။`);
+        pushSystemChat(`Room ထဲ ကျန်ရှိသူ ${payload.watchers} ယောက် ဖြစ်ပါသည်။`);
+        playAlertCue('leave');
+      }
+    };
+
+    const handleOpponentMove = (payload: OpponentMovePayload) => {
+      if (payload.roomCode !== activeRoomRef.current) return;
+      if (payload.version <= versionRef.current) return;
+
+      versionRef.current = payload.version;
+      setBoard(payload.board);
+      setTurn(payload.turn);
+      setWinner(payload.winner);
+      setLastMove(payload.lastMove ?? null);
+      if (Array.isArray(payload.history)) {
+        setHistory(payload.history);
+        setReplayIndex(payload.history.length);
+      }
+      clearSelection();
+      if (payload.lastMove) {
+        playMoveSound(payload.lastMove);
+        triggerMoveAnimation(payload.lastMove, payload.board);
+      }
+    };
+
+    const handleMoveRejected = (payload: MoveRejectedPayload) => {
+      flashNote(payload?.reason || 'ရွှေ့ကွက် ပယ်ချခံရပါသည်။');
+      clearSelection();
+      const target = activeRoomRef.current;
+      if (target) {
+        socket.emit('join-room', {
+          roomCode: target,
+          sessionId: getSessionId(),
+          name: playerNameRef.current || undefined,
+          preferredRole: preferredRoleRef.current || undefined,
+        });
+      }
+    };
+
+    const handleChatMessage = (payload: RoomChatPayload) => {
+      if (!payload || payload.roomCode !== activeRoomRef.current) return;
+      const msg: ChatMessage = {
+        id: payload.id,
+        senderRole: payload.senderRole,
+        senderName: payload.senderName,
+        text: payload.text,
+        timestamp: payload.timestamp,
+      };
+      setChatMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        return [...prev.slice(-99), msg];
+      });
+      if (!chatOpenRef.current) {
+        setUnreadChatCount((c) => c + 1);
+      }
+    };
+
+    const handleRoomError = (payload?: { reason?: string }) => {
+      setIsConnecting(false);
+      flashNote(payload?.reason || 'Room ချိတ်ဆက်မှု မအောင်မြင်ပါ။');
+    };
+
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('connect_error', handleConnectError);
+    socket.on('lobby-joined', handleLobbyJoined);
+    socket.on('lobby-update', handleLobbyUpdate);
+    socket.on('challenge-received', handleChallengeReceived);
+    socket.on('challenge-cancelled', handleChallengeCancelled);
+    socket.on('challenge-declined', handleChallengeDeclined);
+    socket.on('challenge-error', handleChallengeError);
+    socket.on('challenge-matched', handleChallengeMatched);
+    socket.on('room-state', handleRoomState);
+    socket.on('peer-joined', handlePeerJoined);
+    socket.on('peer-left', handlePeerLeft);
+    socket.on('watchers-update', handleWatchersUpdate);
+    socket.on('opponent-move', handleOpponentMove);
+    socket.on('move-rejected', handleMoveRejected);
+    socket.on('chat-message', handleChatMessage);
+    socket.on('room-error', handleRoomError);
+
+    const initialRoom = getInitialRoomFromUrl();
+    if (initialRoom) {
+      setPlayMode('online');
+      setLobbyOpen(false);
+      setIsConnecting(true);
+      socket.emit('join-room', {
+        roomCode: initialRoom,
+        sessionId: getSessionId(),
+        name: loadSavedPlayerName() || undefined,
+      });
+    }
+
+    return () => {
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('connect_error', handleConnectError);
+      socket.off('lobby-joined', handleLobbyJoined);
+      socket.off('lobby-update', handleLobbyUpdate);
+      socket.off('challenge-received', handleChallengeReceived);
+      socket.off('challenge-cancelled', handleChallengeCancelled);
+      socket.off('challenge-declined', handleChallengeDeclined);
+      socket.off('challenge-error', handleChallengeError);
+      socket.off('challenge-matched', handleChallengeMatched);
+      socket.off('room-state', handleRoomState);
+      socket.off('peer-joined', handlePeerJoined);
+      socket.off('peer-left', handlePeerLeft);
+      socket.off('watchers-update', handleWatchersUpdate);
+      socket.off('opponent-move', handleOpponentMove);
+      socket.off('move-rejected', handleMoveRejected);
+      socket.off('chat-message', handleChatMessage);
+      socket.off('room-error', handleRoomError);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [applyRoomState, clearSelection, flashNote, playAlertCue, playMoveSound, triggerMoveAnimation]);
+
+  const joinRoom = useCallback(
+    (rawCode?: string, preferredRole?: PlayerColor) => {
+      const code = normalizeRoomCode(rawCode ?? roomInput) || generateRoomCode();
+      const effectiveName = (playerNameRef.current || loadSavedPlayerName() || 'ကစားသမား').trim();
+      if (!playerNameRef.current) {
+        setPlayerName(effectiveName);
+        setNameInput(effectiveName);
+        savePlayerName(effectiveName);
+      }
+
+      preferredRoleRef.current = preferredRole ?? null;
+      setPlayMode('online');
+      setLobbyOpen(false);
+      setRoomInput(code);
+      activeRoomRef.current = code;
+      setActiveRoomCode(code);
+      versionRef.current = 0;
+      setChatMessages([]);
+      setUnreadChatCount(0);
+      setIsConnecting(true);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', code);
+      window.history.replaceState({}, '', url.toString());
+
+      const socket = socketRef.current;
+      if (!socket) return;
+      if (!socket.connected) {
+        socket.connect();
+      }
+      socket.emit('join-room', {
+        roomCode: code,
+        sessionId: getSessionId(),
+        name: effectiveName,
+        preferredRole,
+      });
+    },
+    [roomInput]
+  );
+
+  const leaveRoom = useCallback(() => {
+    const socket = socketRef.current;
+    if (socket?.connected) {
+      if (activeRoomRef.current) {
+        socket.emit('leave-room', { roomCode: activeRoomRef.current });
+      }
+      socket.emit('lobby-leave');
+    }
+    hasJoinedOnceRef.current = false;
+    prevWatchersRef.current = 0;
+    preferredRoleRef.current = null;
+    activeRoomRef.current = null;
+    setActiveRoomCode(null);
+    setOpponentName(null);
+    setSeatNames({ B: null, W: null });
+    setPlayersOnline({ B: false, W: false });
+    setWatchers(0);
+    setIsLive(false);
+    setIsConnecting(false);
+    setRole('Watch');
+    setOutgoingChallengeTo(null);
+    setIncomingChallenge(null);
+    setChatOpen(false);
+    setChatDraft('');
+    setChatMessages([]);
+    setUnreadChatCount(0);
+    setPlayMode('solo');
+    clearRoomQueryParam();
+    clearSelection();
+    flashNote('Offline Solo mode သို့ ပြန်ထွက်လိုက်ပါပြီ။');
+  }, [clearSelection, flashNote]);
+
+  const handleSavePlayerName = useCallback(
+    (raw?: string) => {
+      const clean = (raw ?? nameInput).replace(/\s+/g, ' ').trim().slice(0, 24);
+      if (!clean) {
+        flashNote('ကျေးဇူးပြု၍ နာမည်ထည့်ပါ။');
+        return;
+      }
+      setPlayerName(clean);
+      setNameInput(clean);
+      playerNameRef.current = clean;
+      savePlayerName(clean);
+      setEditingName(false);
+
+      const socket = socketRef.current;
+      if (socket) {
+        if (!socket.connected) socket.connect();
+        socket.emit('lobby-join', { name: clean, sessionId: getSessionId() });
+        socket.emit('lobby-set-name', { name: clean });
+      }
+      flashNote(`နာမည် "${clean}" ကို သိမ်းဆည်းပြီးပါပြီ။`);
+    },
+    [flashNote, nameInput]
+  );
+
+  const handleOpenLobby = useCallback(() => {
+    setLobbyOpen(true);
+    const socket = socketRef.current;
+    const savedName = (playerNameRef.current || loadSavedPlayerName() || '').trim();
+    if (socket) {
+      if (!socket.connected) socket.connect();
+      if (savedName) {
+        socket.emit('lobby-join', { name: savedName, sessionId: getSessionId() });
+      }
+    }
+  }, []);
+
+  const handleChallengePlayer = useCallback(
+    (targetSocketId: string) => {
+      const cleanName = (playerNameRef.current || loadSavedPlayerName() || '').trim();
+      if (!cleanName) {
+        setEditingName(true);
+        flashNote('စိန်ခ
