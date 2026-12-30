@@ -72,6 +72,12 @@ const PLAYER_AVATAR_KEY = 'damas_player_avatar_v1';
 const CHALLENGE_TIMEOUT_SEC = 30;
 const QUICK_REPLIES = ['မင်္ဂလာပါ', 'ကောင်းလိုက်တာ', 'နောက်တစ်ပွဲ', 'ကျေးဇူးပါ'];
 
+// === VIBER GROUP CONFIG ===
+// TODO: သင့် Viber Group Link အစစ်ကို ဒီနေရာမှာ ထည့်ပါ
+const VIBER_GROUP_URL = 'https://invite.viber.com/?g2=YOUR_VIBER_GROUP_LINK_HERE';
+const VIBER_INVITE_TEXT =
+  'ကျားကွက်၃၂ (Damas Espanolas) ကစားသမားများ စုစည်းရာ Viber Group သို့ ဝင်ရောက်ရန် ဖိတ်ခေါ်အပ်ပါသည်။';
+
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
@@ -139,9 +145,6 @@ function clearRoomQueryParam(): void {
   window.history.replaceState({}, '', url.toString());
 }
 
-/**
- * ပုံတင်လိုက်တာနဲ့ အလယ်ဗဟိုကနေ စတုရန်းဖြတ်ပြီး size×size JPEG base64 ပြောင်းပေးတဲ့ function
- */
 async function autoCropAvatar(file: File, size = 256, quality = 0.85): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -376,6 +379,18 @@ export default function App() {
     setPendingPath([]);
   }, []);
 
+  const openViberGroup = useCallback(() => {
+    if (!VIBER_GROUP_URL || VIBER_GROUP_URL.includes('YOUR_VIBER_GROUP_LINK_HERE')) {
+      flashNote('Viber Group Link ကို မသတ်မှတ်ရသေးပါ။');
+      return;
+    }
+    try {
+      window.open(VIBER_GROUP_URL, '_blank', 'noopener,noreferrer');
+    } catch {
+      window.location.href = VIBER_GROUP_URL;
+    }
+  }, [flashNote]);
+
   useEffect(() => {
     if (!outgoingChallengeTo && !incomingChallenge) {
       setChallengeSecondsLeft(0);
@@ -480,8 +495,8 @@ export default function App() {
         W: payload.names?.W ?? null,
       });
       setSeatAvatars({
-        B: (payload as unknown as { avatars?: { B?: string | null } }).avatars?.B ?? null,
-        W: (payload as unknown as { avatars?: { W?: string | null } }).avatars?.W ?? null,
+        B: payload.avatars?.B ?? null,
+        W: payload.avatars?.W ?? null,
       });
       setWatchers(payload.watchers);
       setBaseSnapshot({ ...createInitialSnapshot(), turn: starter });
@@ -1545,6 +1560,28 @@ export default function App() {
               </div>
             </div>
 
+            {/* === VIBER GROUP INVITE CARD === */}
+            <div className="rounded-xl border border-purple-400/30 bg-[#1c1324] p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8eedf]">
+                    <span className="inline-block h-2 w-2 rounded-full bg-purple-500" />
+                    Viber Group ဖိတ်ခေါ်ချက်
+                  </div>
+                  <p className="mt-1 text-[10px] leading-relaxed text-[#cbb9a2]">
+                    {VIBER_INVITE_TEXT}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openViberGroup}
+                  className="shrink-0 rounded-lg bg-gradient-to-b from-purple-500 to-purple-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:from-purple-400 hover:to-purple-600 cursor-pointer"
+                >
+                  Viber ဝင်မယ်
+                </button>
+              </div>
+            </div>
+
             {/* Outgoing challenge banner */}
             {outgoingChallengeTo && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#362213] px-3 py-2 text-xs text-amber-200">
@@ -1651,6 +1688,18 @@ export default function App() {
                 className="rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
               >
                 ပိတ်မယ်
+              </button>
+            </div>
+
+            {/* === VIBER GROUP LINK BANNER === */}
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-purple-400/30 bg-[#231726] px-2.5 py-1.5 text-[10px] text-purple-200">
+              <span className="truncate">Viber Group ထဲ ဝင်ပြီး ကစားဖော်ရှာပါ</span>
+              <button
+                type="button"
+                onClick={openViberGroup}
+                className="shrink-0 rounded bg-purple-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-purple-500 cursor-pointer"
+              >
+                ဝင်မယ်
               </button>
             </div>
 
