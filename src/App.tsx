@@ -1183,6 +1183,7 @@ export default function App() {
           blackOnline={playersOnline.B}
           whiteName={seatNames.W}
           blackName={seatNames.B}
+          onlineCount={onlineCount}
         />
 
         {activeGolpeLabel && (
