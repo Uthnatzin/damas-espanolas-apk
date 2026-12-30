@@ -17,7 +17,7 @@ import {
   type DamasMove,
   type MoveRecord,
   type PlayerColor,
-} from './src/lib/damas.ts';
+} from './src/lib/damas.js';
 
 dotenv.config();
 
