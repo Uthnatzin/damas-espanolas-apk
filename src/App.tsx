@@ -99,18 +99,14 @@ const ANIMAL_PRESETS = ['🦁', '🐯', '🐺', '🦅', '🐉', '🐻', '🦊', 
 const GETTING_STARTED_STEPS = [
   {
     title: '၁။ Solo လေ့ကျင့်ခန်း (အခမဲ့)',
-    body: 'ပထမဆုံးအကြိမ် ကစားသူများအတွက် Solo mode မှာ လွတ်လပ်စွာ လေ့ကျင့်နိုင်ပါသည်။ ခွေးကို နှိပ်ပြီး ရွှေ့လို့ရတဲ့ ကွက်ကို နှိပ်ပါ။',
+    body: 'ပထမဆုံးအကြိမ် ကစားသူများအတွက် Solo mode မှာ လွတ်လပ်စွာ လေ့ကျင့်နိုင်ပါသည်။ အကောင်ကို နှိပ်ပြီး ရွှေ့လို့ရတဲ့ ကွက်ကို နှိပ်ပါ။',
   },
   {
     title: '၂။ အွန်လိုင်း ကစားဖော်ရှာခြင်း',
     body: 'အပေါ်ဘားက "စုရပ် (ကစားဖော်ရှာခန်း)" ကို နှိပ်ပါ။ အားနေသူတစ်ဦးကို "စိန်ခေါ်မယ်" နှိပ်ပြီး ပွဲစနိုင်ပါသည်။',
   },
   {
-    title: '၃။ အခန်းကုဒ်ဖြင့် ကစားခြင်း',
-    body: 'မိတ်ဆွေကို "လင့်ခ်ကူးမယ်" နှိပ်ပြီး ပို့ပါ။ သူက လင့်ခ်ကို နှိပ်ရင် အခန်းထဲ အလိုအလျောက် ဝင်သွားမယ်။',
-  },
-  {
-    title: '၄။ အကူအညီ လိုရင်',
+    title: '၃။ အကူအညီ လိုရင်',
     body: 'စုရပ်ထဲက Viber Group လင့်ခ်မှာ ဝင်ပြီး မေးမြန်းနိုင်ပါသည်။ "စည်းမျဉ်း ?" ခလုတ်ကိုလည်း နှိပ်ကြည့်ပါ။',
   },
 ];
@@ -1325,17 +1321,6 @@ export default function App() {
     return role === 'W' || role === 'B';
   }, [activeAnimation, isLive, role, studyMode, winner]);
 
-  const legalTargetsFromSelected = useMemo(() => {
-    const targets = new Set<number>();
-    if (selectedSquare == null) return targets;
-    for (const m of legalMoves) {
-      if (m.from === selectedSquare) {
-        targets.add(m.to);
-      }
-    }
-    return targets;
-  }, [legalMoves, selectedSquare]);
-
   const handleSquareClick = useCallback(
     (sq: number) => {
       if (!canInteract) {
@@ -1354,8 +1339,8 @@ export default function App() {
         if (movesFromSq.length === 0) {
           flashNote(
             hasMandatoryCapture
-              ? 'အတင်းစားရမယ့် ခွေးကို အရင်ရွှေ့ပါ။'
-              : 'ဒီခွေးက ရွှေ့လို့ မရပါ။'
+              ? 'အတင်းစားရမယ့် အကောင်ကို အရင်ရွှေ့ပါ။'
+              : 'ဒီအကောင်က ရွှေ့လို့ မရပါ။'
           );
           return;
         }
@@ -1437,8 +1422,8 @@ export default function App() {
         }
         flashNote(
           hasMandatoryCapture
-            ? 'အတင်းစားရမယ့် ခွေးကို အရင်ရွှေ့ပါ။'
-            : 'ဒီခွေးက ရွှေ့လို့ မရပါ။'
+            ? 'အတင်းစားရမယ့် အကောင်ကို အရင်ရွှေ့ပါ။'
+            : 'ဒီအကောင်က ရွှေ့လို့ မရပါ။'
         );
         return;
       }
@@ -1496,7 +1481,7 @@ export default function App() {
       return;
     }
     if (legalMoves.length === 0) {
-      flashNote('ရွှေ့လို့ရတဲ့ ခွေး မရှိပါ။');
+      flashNote('ရွှေ့လို့ရတဲ့ အကောင် မရှိပါ။');
       return;
     }
     const capture = legalMoves.find((m) => m.captures.length > 0);
@@ -1593,10 +1578,6 @@ export default function App() {
   }, [playerAvatar, role, seatAvatars]);
 
   const rankInfo = useMemo(() => getRankInfo(playerStats.rating), [playerStats.rating]);
-
-  const myAnimalForTurn = useMemo(() => {
-    return playerAnimal;
-  }, [playerAnimal]);
 
   const isMyTurnIndicator = useMemo(() => {
     if (!isLive) return true;
@@ -1772,35 +1753,6 @@ export default function App() {
               onAnimationEnd={handleAnimationEnd}
               onSquareClick={handleSquareClick}
             />
-
-            <div className="pointer-events-none absolute inset-0 grid grid-cols-8 grid-rows-4">
-              {Array.from({ length: 32 }).map((_, idx) => {
-                const sq = flipped ? 31 - idx : idx;
-                const piece = displayedBoard[sq];
-                if (!piece) return <div key={idx} />;
-                const owner = pieceOwner(piece);
-                const emoji = myAnimalForTurn;
-                const isSelected = selectedSquare === sq;
-                const isHint = hintTarget?.from === sq || hintTarget?.to === sq;
-                const isLegalTarget = legalTargetsFromSelected.has(sq);
-                return (
-                  <div
-                    key={idx}
-                    className={`flex items-center justify-center text-2xl sm:text-3xl ${
-                      isSelected ? 'scale-110' : ''
-                    } ${isHint ? 'animate-pulse' : ''}`}
-                  >
-                    <span
-                      className={`drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)] ${
-                        owner === 'W' ? 'brightness-110' : ''
-                      } ${isLegalTarget ? 'ring-2 ring-emerald-400 rounded-full' : ''}`}
-                    >
-                      {emoji}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
           </div>
 
           <SidePanel
@@ -1868,7 +1820,7 @@ export default function App() {
 
             {tutorialStep === 0 && (
               <div className="mt-3 text-sm text-[#f8eedf]">
-                <p>၁။ သင့်ခွေးကို နှိပ်ပြီး ရွှေ့လို့ရတဲ့ ကွက်ကို နှိပ်ပါ။</p>
+                <p>၁။ သင့်အကောင်ကို နှိပ်ပြီး ရွှေ့လို့ရတဲ့ ကွက်ကို နှိပ်ပါ။</p>
                 <p className="mt-2 text-xs text-[#cbb9a2]">
                   အစိမ်းရောင်အစက်က ရွှေ့လို့ရတဲ့ကွက်၊ အနီရောင်အစက်က စားလို့ရတဲ့ကွက် ဖြစ်သည်။
                 </p>
@@ -1876,9 +1828,9 @@ export default function App() {
             )}
             {tutorialStep === 1 && (
               <div className="mt-3 text-sm text-[#f8eedf]">
-                <p>၂။ အတင်းစားရမယ့် ခွေးကို အနီရောင်နဲ့ ပြထားတယ်။</p>
+                <p>၂။ အတင်းစားရမယ့် အကောင်ကို အနီရောင်နဲ့ ပြထားတယ်။</p>
                 <p className="mt-2 text-xs text-[#cbb9a2]">
-                  စားလို့ရတဲ့ ခွေးရှိရင် မဖြစ်မနေ စားရမည်။
+                  စားလို့ရတဲ့ အကောင်ရှိရင် မဖြစ်မနေ စားရမည်။
                 </p>
               </div>
             )}
@@ -1990,10 +1942,10 @@ export default function App() {
               </button>
             </div>
             <ul className="mt-3 space-y-2 text-xs text-[#f8eedf]">
-              <li>• ခွေးများသည် ထောင့်ဖြတ်အတိုင်း ရွှေ့ရသည်။</li>
-              <li>• စားလို့ရတဲ့ ခွေးရှိရင် မဖြစ်မနေ စားရမည် (အတင်းစားရမယ်)။</li>
+              <li>• အကောင်များသည် ထောင့်ဖြတ်အတိုင်း ရွှေ့ရသည်။</li>
+              <li>• စားလို့ရတဲ့ အကောင်ရှိရင် မဖြစ်မနေ စားရမည် (အတင်းစားရမယ်)။</li>
               <li>• နောက်ဆုံးတန်းရောက်ရင် ဘုရင်ဖြစ်ပြီး နှစ်ဖက်လုံးရွှေ့နိုင်သည်။</li>
-              <li>• ပြိုင်ဘက်ခွေးအားလုံး ကုန်သွားရင် အနိုင်ရသည်။</li>
+              <li>• ပြိုင်ဘက်အကောင်အားလုံး ကုန်သွားရင် အနိုင်ရသည်။</li>
               <li>• ရွှေ့လို့မရတဲ့အခြေအနေ ရောက်ရင် ရှုံးသည်။</li>
             </ul>
           </div>
@@ -2130,7 +2082,7 @@ export default function App() {
               </div>
 
               <div className="mt-2">
-                <div className="mb-1 text-[11px] text-[#cbb9a2]">ခွေးအမျိုးအစား (Animal) ရွေးပါ</div>
+                <div className="mb-1 text-[11px] text-[#cbb9a2]">အကောင်အမျိုးအစား ရွေးပါ</div>
                 <div className="flex flex-wrap gap-1.5">
                   {ANIMAL_PRESETS.map((emoji) => {
                     const active = playerAnimal === emoji;
