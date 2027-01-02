@@ -78,7 +78,6 @@ const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
 const PLAYER_NAME_KEY = 'damas_player_name_v1';
 const PLAYER_AVATAR_KEY = 'damas_player_avatar_v1';
 const PLAYER_STATS_KEY = 'damas_player_stats_v1';
-const PLAYER_ANIMAL_KEY = 'damas_player_animal_v1';
 const TUTORIAL_SEEN_KEY = 'damas_tutorial_seen_v1';
 const DAILY_REWARD_KEY = 'damas_daily_reward_v1';
 const CHALLENGE_TIMEOUT_SEC = 30;
@@ -93,8 +92,6 @@ const QUICK_REPLIES = [
   'အားရှိပါတယ်',
   'ဒီတစ်ခါ ငါအနိုင်ရမယ်',
 ];
-
-const ANIMAL_PRESETS = ['🦁', '🐯', '🐺', '🦅', '🐉', '🐻', '🦊', '🐼'];
 
 const GETTING_STARTED_STEPS = [
   {
@@ -174,24 +171,6 @@ function saveAvatar(dataUrl: string): void {
     }
   } catch {
     // Ignore storage quota errors
-  }
-}
-
-function loadSavedAnimal(): string {
-  if (typeof window === 'undefined') return ANIMAL_PRESETS[0];
-  try {
-    return localStorage.getItem(PLAYER_ANIMAL_KEY) || ANIMAL_PRESETS[0];
-  } catch {
-    return ANIMAL_PRESETS[0];
-  }
-}
-
-function saveAnimal(animal: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(PLAYER_ANIMAL_KEY, animal);
-  } catch {
-    // ignore
   }
 }
 
@@ -343,7 +322,6 @@ export default function App() {
   const [playerName, setPlayerName] = useState<string>(() => loadSavedPlayerName());
   const [nameInput, setNameInput] = useState<string>(() => loadSavedPlayerName());
   const [playerAvatar, setPlayerAvatar] = useState<string>(() => loadSavedAvatar());
-  const [playerAnimal, setPlayerAnimal] = useState<string>(() => loadSavedAnimal());
   const [playerStats, setPlayerStats] = useState<PlayerStats>(() => loadPlayerStats());
   const [editingName, setEditingName] = useState<boolean>(false);
 
@@ -1990,8 +1968,8 @@ export default function App() {
 
       {lobbyOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
-          <div className="teak-panel flex max-h-[88dvh] w-full max-w-md flex-col gap-3 overflow-hidden rounded-2xl border border-[#d9a758]/35 p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#d9a758]/20 pb-2.5">
+          <div className="teak-panel flex h-[85dvh] max-h-[85dvh] w-full max-w-md flex-col gap-3 overflow-hidden rounded-2xl border border-[#d9a758]/35 p-4 shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#d9a758]/20 pb-2.5">
               <div>
                 <h2 className="text-sm font-bold text-[#f8eedf]">ကစားဖော်ရှာခန်း (စုရပ်)</h2>
                 <p className="text-[11px] text-[#cbb9a2]">
@@ -2010,13 +1988,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setGettingStartedOpen(true)}
-              className="w-full rounded-lg border border-amber-400/40 bg-[#2b1c12] px-3 py-2 text-left text-xs font-semibold text-amber-200 hover:bg-[#3d281b] cursor-pointer"
+              className="w-full shrink-0 rounded-lg border border-amber-400/40 bg-[#2b1c12] px-3 py-2 text-left text-xs font-semibold text-amber-200 hover:bg-[#3d281b] cursor-pointer"
             >
               📖 App စတင်အသုံးပြုပုံ (Getting Started)
             </button>
 
-            <div className="rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-3">
-              <div className="mb-2 flex items-center gap-3">
+            <div className="shrink-0 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-3">
+              <div className="flex items-center gap-3">
                 <label className="relative flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-[#d9a758]/40 bg-[#24160e] hover:border-amber-400">
                   {playerAvatar ? (
                     <img src={playerAvatar} alt="avatar" className="h-full w-full object-cover" />
@@ -2080,35 +2058,9 @@ export default function App() {
                   </p>
                 </div>
               </div>
-
-              <div className="mt-2">
-                <div className="mb-1 text-[11px] text-[#cbb9a2]">အကောင်အမျိုးအစား ရွေးပါ</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {ANIMAL_PRESETS.map((emoji) => {
-                    const active = playerAnimal === emoji;
-                    return (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          setPlayerAnimal(emoji);
-                          saveAnimal(emoji);
-                        }}
-                        className={`flex h-9 w-9 items-center justify-center rounded-lg border text-lg ${
-                          active
-                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                            : 'border-[#d9a758]/25 bg-[#24160e] text-[#f8eedf] hover:bg-[#342116]'
-                        } cursor-pointer`}
-                      >
-                        {emoji}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             </div>
 
-            <div className="rounded-xl border border-amber-400/25 bg-[#1a100a] p-3">
+            <div className="shrink-0 rounded-xl border border-amber-400/25 bg-[#1a100a] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[#f8eedf]">
@@ -2135,7 +2087,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-purple-400/30 bg-[#1c1324] p-3">
+            <div className="shrink-0 rounded-xl border border-purple-400/30 bg-[#1c1324] p-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8eedf]">
                 <span className="inline-block h-2 w-2 rounded-full bg-purple-500" />
                 Viber Group ဖိတ်ခေါ်ချက်
@@ -2169,7 +2121,7 @@ export default function App() {
             </div>
 
             {outgoingChallengeTo && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#362213] px-3 py-2 text-xs text-amber-200">
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#362213] px-3 py-2 text-xs text-amber-200">
                 <span>
                   {outgoingTargetName} ကို စိန်ခေါ်နေပါသည်... ({challengeSecondsLeft}s)
                 </span>
@@ -2183,9 +2135,9 @@ export default function App() {
               </div>
             )}
 
-            <div className="damas-scroll flex-1 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2">
+            <div className="damas-scroll min-h-0 flex-1 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2">
               {lobbyPlayers.length === 0 ? (
-                <div className="flex h-36 items-center justify-center text-center text-xs text-[#9e8973]">
+                <div className="flex h-full min-h-[120px] items-center justify-center text-center text-xs text-[#9e8973]">
                   လက်ရှိ စုရပ်ထဲ ကစားသမား မရှိသေးပါ။
                 </div>
               ) : (
