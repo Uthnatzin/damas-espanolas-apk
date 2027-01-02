@@ -499,7 +499,6 @@ export default function App() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const statsRecordedRoomRef = useRef<string | null>(null);
   const archivedRoomRef = useRef<string | null>(null);
-  const flippedRoomRef = useRef<string | null>(null);
 
   mutedRef.current = muted;
   activeRoomRef.current = activeRoomCode;
@@ -549,7 +548,7 @@ export default function App() {
   }, [winner, isLive]);
 
   // ❌ အလှည့်အလိုက် ဘုတ်လှန်တဲ့ useEffect ကို ဖျက်ထားတယ်
-  //    (အခန်းဝင်တဲ့အခါ တစ်ခါပဲ Flip သတ်မှတ်တယ်)
+  //    (အခန်းဝင်တဲ့အခါ yourRole ပေါ်မူတည်ပြီး applyRoomState မှာ Flip သတ်မှတ်တယ်)
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -907,12 +906,14 @@ export default function App() {
       setUnreadChatCount(0);
       clearSelection();
 
-      // ✅ အခန်းအသစ်ဝင်တဲ့အခါ တစ်ခါပဲ Flip သတ်မှတ်
-      //    (အလှည့်တိုင်း / တစ်ဖက်ရွှေ့တိုင်း Flip မပြောင်းဘူး)
-      if (flippedRoomRef.current !== payload.roomCode) {
-        flippedRoomRef.current = payload.roomCode;
-        if (payload.yourRole === 'B') setFlipped(true);
-        else setFlipped(false);
+      // ✅ အခန်းဝင်တဲ့အခါ yourRole ပေါ်မူတည်ပြီး အမြဲ Flip သတ်မှတ်
+      //    (အနက် B ဆိုရင် ဘုတ်လှန် → B ပုဆစ်များ အောက်ဖက်မှာ မြင်ရ)
+      //    (အဖြူ W ဆိုရင် ဘုတ်မလှန် → W ပုဆစ်များ အောက်ဖက်မှာ မြင်ရ)
+      //    (Watch ဆိုရင် မူရင်းအတိုင်း ထား)
+      if (payload.yourRole === 'B') {
+        setFlipped(true);
+      } else if (payload.yourRole === 'W') {
+        setFlipped(false);
       }
     },
     [clearSelection]
@@ -1274,7 +1275,6 @@ export default function App() {
       setIsConnecting(true);
       statsRecordedRoomRef.current = null;
       setHintMovesLeft(3);
-      flippedRoomRef.current = null;
 
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
@@ -1312,7 +1312,6 @@ export default function App() {
     prevWatchersRef.current = 0;
     preferredRoleRef.current = null;
     activeRoomRef.current = null;
-    flippedRoomRef.current = null;
     setActiveRoomCode(null);
     setOpponentName(null);
     setSeatNames({ B: null, W: null });
@@ -2503,36 +2502,31 @@ export default function App() {
                           {m.title}
                         </div>
                         <div className="mt-0.5 text-[10px] text-[#cbb9a2]">
-                          {m.mode === 'online' ? 'Online' : 'Solo'} ·{' '}
-                          {m.winner === 'DRAW'
-                            ? 'သရေ'
-                            : m.winner
-                              ? `${m.winner === 'W' ? 'အဖြူ' : 'အနက်'} အနိုင်`
-                              : 'မပြီးဆုံး'}{' '}
-                          · {new Date(m.savedAt).toLocaleString()}
+                          {m.mode === 'online' ? `Online${m.roomCode ? ` · #${m.roomCode}` : ''}` : 'Solo'} ·{' '}
+                          {new Date(m.savedAt).toLocaleString()}
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
                           onClick={() => openArchivedMatch(m)}
-                          className="rounded-lg bg-gradient-to-b from-sky-500 to-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:from-sky-400 hover:to-sky-600 cursor-pointer"
+                          className="rounded-md border border-amber-400/40 bg-[#2b1c12] px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-[#3d281b] cursor-pointer"
                         >
                           ကြည့်မယ်
                         </button>
                         <button
                           type="button"
                           onClick={() => saveMatchAsJson(m)}
-                          className="rounded-lg border border-emerald-400/40 bg-emerald-950/50 px-2 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-900/60 cursor-pointer"
+                          className="rounded-md border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-900/60 cursor-pointer"
                         >
-                          📤
+                          JSON
                         </button>
                         <button
                           type="button"
                           onClick={() => deleteArchivedMatch(m.id)}
-                          className="rounded-lg border border-rose-400/40 bg-rose-950/50 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/60 cursor-pointer"
+                          className="rounded-md border border-rose-400/40 bg-rose-950/60 px-2 py-0.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-900/60 cursor-pointer"
                         >
-                          🗑️
+                          ဖျက်မယ်
                         </button>
                       </div>
                     </div>
@@ -2540,184 +2534,6 @@ export default function App() {
                 ))}
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {chatOpen && (
-        <div
-          className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[460px] px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[360px] sm:px-0 sm:pb-0"
-          role="dialog"
-          aria-label="Room chat"
-        >
-          <div className="teak-panel flex flex-col gap-2.5 rounded-2xl border border-[#d9a758]/40 p-3 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#d9a758]/20 pb-2">
-              <div className="min-w-0">
-                <h3 className="text-xs font-bold text-[#f8eedf]">အခန်းတွင်း စကားပြော</h3>
-                <p className="text-[10px] text-[#cbb9a2]">
-                  {isLive && activeRoomCode ? `Room #${activeRoomCode}` : 'အော့ဖ်လိုင်း'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setChatOpen(false)}
-                className="rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
-              >
-                ပိတ်မယ်
-              </button>
-            </div>
-
-            <div className="rounded-lg border border-purple-400/30 bg-[#231726] px-2.5 py-1.5 text-[10px] text-purple-200">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate">Viber Group ထဲ ဝင်ပြီး ကစားဖော်ရှာပါ</span>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => void copyViberLink()}
-                    className="rounded bg-purple-900/70 px-2 py-0.5 text-[10px] font-semibold text-purple-100 hover:bg-purple-800 cursor-pointer"
-                  >
-                    ကူးမယ်
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openViberGroup}
-                    className="rounded bg-purple-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-purple-500 cursor-pointer"
-                  >
-                    ဝင်မယ်
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {!isLive ? (
-              <div className="flex h-44 flex-col items-center justify-center gap-1 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] px-4 text-center text-xs text-[#9e8973]">
-                <p className="font-medium text-[#f3dfb8]">Live room မချိတ်ရသေးပါ။</p>
-                <p>စုရပ် သို့မဟုတ် အခန်းကုဒ်နဲ့ ဝင်ပြီးမှ စာတိုပို့လို့ ရပါမည်။</p>
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_REPLIES.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => handleSendChat(q)}
-                      className="rounded-md border border-[#d9a758]/25 bg-[#24160e] px-2.5 py-1 text-[11px] font-medium text-[#e9d7bc] hover:border-amber-400/50 hover:bg-[#342116] cursor-pointer"
-                    >
-                      {q}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => handleSendChat(`Viber Group: ${VIBER_GROUP_URL}`)}
-                    className="rounded-md border border-purple-400/40 bg-[#231726] px-2.5 py-1 text-[11px] font-medium text-purple-200 hover:bg-[#342116] cursor-pointer"
-                  >
-                    Viber Link ပို့မယ်
-                  </button>
-                </div>
-
-                <div className="damas-scroll flex h-48 flex-col gap-2 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2.5">
-                  {chatMessages.length === 0 ? (
-                    <div className="flex h-full items-center justify-center text-xs text-[#9e8973]">
-                      စာတို မရှိသေးပါ။
-                    </div>
-                  ) : (
-                    chatMessages.map((msg) => {
-                      const isSys =
-                        Boolean(msg.isSystem) || (msg.senderRole as string) === 'System';
-                      if (isSys) {
-                        return (
-                          <div
-                            key={msg.id}
-                            className="mx-auto rounded-full border border-amber-400/30 bg-[#362213] px-3 py-0.5 text-[10px] text-amber-200"
-                          >
-                            {msg.text}
-                          </div>
-                        );
-                      }
-                      return (
-                        <div
-                          key={msg.id}
-                          className="rounded-lg border border-[#d9a758]/15 bg-[#26180f] px-2.5 py-1.5 text-xs"
-                        >
-                          <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[#b59f87]">
-                            <span className="truncate font-semibold text-amber-300">
-                              {msg.senderName
-                                ? `${msg.senderName} · ${msg.senderRole}`
-                                : msg.senderRole}
-                            </span>
-                            <span className="font-mono tabular-nums">
-                              {new Date(msg.timestamp).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </div>
-                          <p className="break-words text-[#f8eedf]">{msg.text}</p>
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={chatEndRef} />
-                </div>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!chatDraft.trim()) return;
-                    handleSendChat(chatDraft);
-                    setChatDraft('');
-                  }}
-                  className="flex items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={chatDraft}
-                    onChange={(e) => setChatDraft(e.target.value)}
-                    placeholder="စာတိုရိုက်ပါ..."
-                    maxLength={300}
-                    className="h-10 min-w-0 flex-1 rounded-lg border border-[#d9a758]/30 bg-[#1a100a] px-3 text-[16px] text-[#f8eedf] placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none sm:text-xs"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!chatDraft.trim()}
-                    className="h-10 shrink-0 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3.5 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
-                  >
-                    ပို့မယ်
-                  </button>
-                </form>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {incomingChallenge && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="teak-panel flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-amber-400/45 p-4 text-center shadow-2xl">
-            <h3 className="text-sm font-bold text-amber-300">စိန်ခေါ်မှု ဝင်လာပါပြီ</h3>
-            <p className="text-xs text-[#f8eedf]">
-              <span className="font-semibold text-amber-200">
-                {incomingChallenge.challengerName}
-              </span>{' '}
-              က သင့်ကို ကျားထိုးရန် စိန်ခေါ်နေပါသည်။ ({challengeSecondsLeft}s)
-            </p>
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleRespondChallenge(false)}
-                className="flex-1 rounded-lg border border-[#d9a758]/30 bg-[#24160e] py-2 text-xs font-semibold text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
-              >
-                ငြင်းပယ်မယ်
-              </button>
-              <button
-                type="button"
-                onClick={() => handleRespondChallenge(true)}
-                className="flex-1 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 py-2 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
-              >
-                လက်ခံမယ်
-              </button>
-            </div>
           </div>
         </div>
       )}
