@@ -1967,12 +1967,12 @@ export default function App() {
       )}
 
       {lobbyOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
-          <div className="teak-panel flex h-[85dvh] max-h-[85dvh] w-full max-w-md flex-col gap-3 overflow-hidden rounded-2xl border border-[#d9a758]/35 p-4 shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between border-b border-[#d9a758]/20 pb-2.5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-xs sm:p-3">
+          <div className="teak-panel flex h-[92dvh] max-h-[92dvh] w-full max-w-md flex-col gap-2 overflow-hidden rounded-2xl border border-[#d9a758]/35 p-3 shadow-2xl sm:gap-3 sm:p-4">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#d9a758]/20 pb-2">
               <div>
                 <h2 className="text-sm font-bold text-[#f8eedf]">ကစားဖော်ရှာခန်း (စုရပ်)</h2>
-                <p className="text-[11px] text-[#cbb9a2]">
+                <p className="text-[10px] text-[#cbb9a2] sm:text-[11px]">
                   လိုင်းပေါ် {onlineCount} ဦး · ကစားနေ {playingCount} · အားနေ {idleCount}
                 </p>
               </div>
@@ -1988,18 +1988,18 @@ export default function App() {
             <button
               type="button"
               onClick={() => setGettingStartedOpen(true)}
-              className="w-full shrink-0 rounded-lg border border-amber-400/40 bg-[#2b1c12] px-3 py-2 text-left text-xs font-semibold text-amber-200 hover:bg-[#3d281b] cursor-pointer"
+              className="w-full shrink-0 rounded-lg border border-amber-400/40 bg-[#2b1c12] px-2.5 py-1.5 text-left text-[11px] font-semibold text-amber-200 hover:bg-[#3d281b] cursor-pointer"
             >
-              📖 App စတင်အသုံးပြုပုံ (Getting Started)
+              📖 App စတင်အသုံးပြုပုံ
             </button>
 
-            <div className="shrink-0 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-3">
-              <div className="flex items-center gap-3">
-                <label className="relative flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-[#d9a758]/40 bg-[#24160e] hover:border-amber-400">
+            <div className="shrink-0 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2.5">
+              <div className="flex items-center gap-2.5">
+                <label className="relative flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-[#d9a758]/40 bg-[#24160e] hover:border-amber-400">
                   {playerAvatar ? (
                     <img src={playerAvatar} alt="avatar" className="h-full w-full object-cover" />
                   ) : (
-                    <span className="text-[10px] text-[#cbb9a2]">ပုံတင်</span>
+                    <span className="text-[9px] text-[#cbb9a2]">ပုံတင်</span>
                   )}
                   <input
                     type="file"
@@ -2015,7 +2015,7 @@ export default function App() {
                   {!editingName && playerName ? (
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 text-xs">
-                        <span className="text-[#cbb9a2]">သင့်နာမည်: </span>
+                        <span className="text-[#cbb9a2]">နာမည်: </span>
                         <span className="font-semibold text-amber-300">{playerName}</span>
                       </div>
                       <button
@@ -2024,7 +2024,7 @@ export default function App() {
                           setNameInput(playerName);
                           setEditingName(true);
                         }}
-                        className="rounded-lg border border-[#d9a758]/30 bg-[#2b1c12] px-2.5 py-1 text-xs font-medium text-[#f3dfb8] hover:bg-[#3d281b] cursor-pointer"
+                        className="rounded-lg border border-[#d9a758]/30 bg-[#2b1c12] px-2 py-0.5 text-[11px] font-medium text-[#f3dfb8] hover:bg-[#3d281b] cursor-pointer"
                       >
                         ပြင်မယ်
                       </button>
@@ -2035,109 +2035,107 @@ export default function App() {
                         e.preventDefault();
                         handleSavePlayerName(nameInput);
                       }}
-                      className="flex items-center gap-2"
+                      className="flex items-center gap-1.5"
                     >
                       <input
                         type="text"
                         value={nameInput}
                         onChange={(e) => setNameInput(e.target.value)}
-                        placeholder="သင့်နာမည် ထည့်ပါ..."
+                        placeholder="သင့်နာမည်..."
                         maxLength={24}
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-[#d9a758]/30 bg-[#140c07] px-3 text-sm text-[#f8eedf] placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none"
+                        className="h-8 min-w-0 flex-1 rounded-lg border border-[#d9a758]/30 bg-[#140c07] px-2.5 text-xs text-[#f8eedf] placeholder:text-[#8f7962] focus:border-amber-400 focus:outline-none"
                       />
                       <button
                         type="submit"
-                        className="h-9 shrink-0 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
+                        className="h-8 shrink-0 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-2.5 text-[11px] font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
                       >
-                        သိမ်းမယ်
+                        သိမ်း
                       </button>
                     </form>
                   )}
-                  <p className="mt-1 text-[10px] text-[#9e8973]">
-                    ပုံတင်လိုက်ရင် 256×256 စတုရန်း အလိုအလျောက် ဖြတ်ပေးမယ်
+                  <p className="mt-0.5 text-[9px] text-[#9e8973]">
+                    ပုံတင်ရင် 256×256 အလိုအလျောက် ဖြတ်မယ်
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="shrink-0 rounded-xl border border-amber-400/25 bg-[#1a100a] p-3">
+            <div className="shrink-0 rounded-xl border border-amber-400/25 bg-[#1a100a] p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#f8eedf]">
+                  <div className="text-[11px] font-semibold text-[#f8eedf]">
                     သင့်စွမ်းရည် ({rankInfo.label})
                   </div>
-                  <div className={`text-[11px] font-bold ${rankInfo.color}`}>
+                  <div className={`text-[10px] font-bold ${rankInfo.color}`}>
                     Rating: {playerStats.rating} pts
                   </div>
                 </div>
-                <div className="flex shrink-0 gap-2 text-[10px]">
-                  <span className="rounded-md border border-emerald-400/30 bg-emerald-950/50 px-2 py-1 text-emerald-300">
-                    အနိုင် {playerStats.wins}
+                <div className="flex shrink-0 gap-1.5 text-[9px]">
+                  <span className="rounded-md border border-emerald-400/30 bg-emerald-950/50 px-1.5 py-0.5 text-emerald-300">
+                    နိုင် {playerStats.wins}
                   </span>
-                  <span className="rounded-md border border-rose-400/30 bg-rose-950/50 px-2 py-1 text-rose-300">
+                  <span className="rounded-md border border-rose-400/30 bg-rose-950/50 px-1.5 py-0.5 text-rose-300">
                     ရှုံး {playerStats.losses}
                   </span>
-                  <span className="rounded-md border border-amber-400/30 bg-amber-950/50 px-2 py-1 text-amber-300">
+                  <span className="rounded-md border border-amber-400/30 bg-amber-950/50 px-1.5 py-0.5 text-amber-300">
                     သရေ {playerStats.draws}
                   </span>
                 </div>
               </div>
-              <div className="mt-2 text-[10px] text-[#cbb9a2]">
-                စုစုပေါင်းကစားခဲ့သည့်ပွဲ: {playerStats.games}
-              </div>
             </div>
 
-            <div className="shrink-0 rounded-xl border border-purple-400/30 bg-[#1c1324] p-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8eedf]">
-                <span className="inline-block h-2 w-2 rounded-full bg-purple-500" />
-                Viber Group ဖိတ်ခေါ်ချက်
-              </div>
-              <p className="mt-1 text-[10px] leading-relaxed text-[#cbb9a2]">
-                {VIBER_INVITE_TEXT}
-              </p>
-
-              <div className="mt-2 rounded-lg border border-purple-400/30 bg-[#140c07] px-2.5 py-2">
-                <div className="break-all font-mono text-[10px] text-purple-200">
-                  {VIBER_GROUP_URL}
+            <div className="shrink-0 rounded-xl border border-purple-400/30 bg-[#1c1324] p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-purple-500" />
+                  <span className="truncate text-[11px] font-semibold text-[#f8eedf]">
+                    Viber Group ဖိတ်ခေါ်ချက်
+                  </span>
                 </div>
-              </div>
-
-              <div className="mt-2 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void copyViberLink()}
-                  className="flex-1 rounded-lg border border-purple-400/40 bg-[#24160e] px-3 py-1.5 text-[11px] font-semibold text-purple-200 hover:bg-[#342116] cursor-pointer"
-                >
-                  Link ကူးမယ်
-                </button>
-                <button
-                  type="button"
-                  onClick={openViberGroup}
-                  className="flex-1 rounded-lg bg-gradient-to-b from-purple-500 to-purple-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:from-purple-400 hover:to-purple-600 cursor-pointer"
-                >
-                  Viber ဝင်မယ်
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void copyViberLink()}
+                    className="rounded-md border border-purple-400/40 bg-[#24160e] px-2 py-0.5 text-[10px] font-semibold text-purple-200 hover:bg-[#342116] cursor-pointer"
+                  >
+                    ကူးမယ်
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openViberGroup}
+                    className="rounded-md bg-gradient-to-b from-purple-500 to-purple-700 px-2 py-0.5 text-[10px] font-semibold text-white hover:from-purple-400 hover:to-purple-600 cursor-pointer"
+                  >
+                    ဝင်မယ်
+                  </button>
+                </div>
               </div>
             </div>
 
             {outgoingChallengeTo && (
-              <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#362213] px-3 py-2 text-xs text-amber-200">
-                <span>
-                  {outgoingTargetName} ကို စိန်ခေါ်နေပါသည်... ({challengeSecondsLeft}s)
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#362213] px-2.5 py-1.5 text-[11px] text-amber-200">
+                <span className="truncate">
+                  {outgoingTargetName} ကို စိန်ခေါ်နေသည်... ({challengeSecondsLeft}s)
                 </span>
                 <button
                   type="button"
                   onClick={handleCancelChallenge}
-                  className="rounded-md bg-[#23150b] px-2 py-1 text-[11px] font-semibold text-amber-300 hover:bg-[#140c07] cursor-pointer"
+                  className="shrink-0 rounded-md bg-[#23150b] px-2 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-[#140c07] cursor-pointer"
                 >
                   ဖျက်မယ်
                 </button>
               </div>
             )}
 
-            <div className="damas-scroll min-h-0 flex-1 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2">
+            <div className="damas-scroll min-h-[180px] flex-1 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2">
+              <div className="mb-1.5 flex items-center justify-between px-0.5">
+                <span className="text-[11px] font-semibold text-amber-300">
+                  ကစားသမားစာရင်း ({lobbyPlayers.length})
+                </span>
+                <span className="text-[9px] text-[#9e8973]">အားနေသူကို စိန်ခေါ်နိုင်သည်</span>
+              </div>
+
               {lobbyPlayers.length === 0 ? (
-                <div className="flex h-full min-h-[120px] items-center justify-center text-center text-xs text-[#9e8973]">
+                <div className="flex h-full min-h-[140px] items-center justify-center text-center text-xs text-[#9e8973]">
                   လက်ရှိ စုရပ်ထဲ ကစားသမား မရှိသေးပါ။
                 </div>
               ) : (
@@ -2151,7 +2149,7 @@ export default function App() {
                     return (
                       <div
                         key={p.socketId}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[#d9a758]/15 bg-[#24160e] px-3 py-2 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[#d9a758]/15 bg-[#24160e] px-2.5 py-2 text-xs"
                       >
                         <div className="flex min-w-0 items-center gap-2">
                           <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#d9a758]/30 bg-[#140c07]">
@@ -2245,9 +2243,6 @@ export default function App() {
                     ဝင်မယ်
                   </button>
                 </div>
-              </div>
-              <div className="mt-1 break-all font-mono text-[9px] text-purple-300/90">
-                {VIBER_GROUP_URL}
               </div>
             </div>
 
