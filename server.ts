@@ -31,11 +31,25 @@ const CORS_ORIGIN = (process.env.CORS_ORIGIN || '*').trim() || '*';
 type RoomRole = PlayerColor | 'Watch';
 type LobbyStatus = 'idle' | 'playing';
 
+interface PlayerStats {
+  wins: number;
+  losses: number;
+  draws: number;
+  games: number;
+  rating: number;
+}
+
+interface RankInfo {
+  label: string;
+  color: string;
+}
+
 interface LobbyUser {
   socketId: string;
   sessionId: string;
   name: string;
   avatar: string | null;
+  stats: PlayerStats;
   status: LobbyStatus;
   roomCode: string | null;
   updatedAt: number;
@@ -50,7 +64,7 @@ interface PendingChallenge {
 interface ChatMessagePayload {
   id: string;
   roomCode: string;
-  senderRole: RoomRole;
+  senderRole: RoomRole | 'System';
   senderName: string;
   text: string;
   timestamp: number;
@@ -61,6 +75,7 @@ interface SeatHold {
   sessionId: string;
   name: string | null;
   avatar: string | null;
+  stats: PlayerStats | null;
   expiresAt: number;
 }
 
@@ -81,19 +96,84 @@ interface RoomState {
   nameW: string | null;
   avatarB: string | null;
   avatarW: string | null;
+  statsB: PlayerStats | null;
+  statsW: PlayerStats | null;
   seatHolds: Map<PlayerColor, SeatHold>;
   watchers: Set<string>;
+  statsRecorded: boolean; // ပွဲပြီးဆုံးပြီး stats တွက်ပြီးပြီလား
   updatedAt: number;
 }
 
 const RECONCILE_GRACE_MS = 1000 * 60 * 2;
 const MAX_AVATAR_BYTES = 100 * 1024; // ~100KB base64 limit
+const STATS_FILE = path.resolve(process.cwd(), 'stats.json');
 
 const rooms = new Map<string, RoomState>();
 const socketMeta = new Map<string, { roomCode: string; role: RoomRole; sessionId: string }>();
 const lobbyUsers = new Map<string, LobbyUser>();
 const pendingChallenges = new Map<string, PendingChallenge>();
 const chatRateLimit = new Map<string, number>();
+
+// sessionId -> PlayerStats (Server restart ဖြစ်ရင် ပျက်မသွားအောင် ဖိုင်ထဲသိမ်း)
+const statsBySession = new Map<string, PlayerStats>();
+
+function loadStatsFromDisk(): void {
+  try {
+    if (!fs.existsSync(STATS_FILE)) return;
+    const raw = fs.readFileSync(STATS_FILE, 'utf-8');
+    const data = JSON.parse(raw) as Record<string, PlayerStats>;
+    for (const [sessionId, st] of Object.entries(data)) {
+      statsBySession.set(sessionId, {
+        wins: Number(st.wins) || 0,
+        losses: Number(st.losses) || 0,
+        draws: Number(st.draws) || 0,
+        games: Number(st.games) || 0,
+        rating: Number(st.rating) || 1000,
+      });
+    }
+  } catch {
+    // ignore malformed stats file
+  }
+}
+
+function persistStatsToDisk(): void {
+  try {
+    const obj: Record<string, PlayerStats> = {};
+    for (const [sid, st] of statsBySession.entries()) {
+      obj[sid] = st;
+    }
+    fs.writeFileSync(STATS_FILE, JSON.stringify(obj), 'utf-8');
+  } catch {
+    // ignore write errors
+  }
+}
+
+loadStatsFromDisk();
+
+function defaultStats(): PlayerStats {
+  return { wins: 0, losses: 0, draws: 0, games: 0, rating: 1000 };
+}
+
+function getStatsForSession(sessionId: string): PlayerStats {
+  const existing = statsBySession.get(sessionId);
+  if (existing) return { ...existing };
+  const fresh = defaultStats();
+  statsBySession.set(sessionId, fresh);
+  return { ...fresh };
+}
+
+function setStatsForSession(sessionId: string, stats: PlayerStats): void {
+  statsBySession.set(sessionId, { ...stats });
+  persistStatsToDisk();
+}
+
+function getRankInfo(rating: number): RankInfo {
+  if (rating >= 1600) return { label: 'ဆရာကြီး', color: 'text-purple-400' };
+  if (rating >= 1400) return { label: 'အဆင့်မြင့်', color: 'text-amber-400' };
+  if (rating >= 1200) return { label: 'ကျွမ်းကျင်', color: 'text-emerald-400' };
+  if (rating >= 1000) return { label: 'အလယ်အလတ်', color: 'text-sky-400' };
+  return { label: 'အစပြု', color: 'text-slate-400' };
+}
 
 function sanitizeRoomCode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -134,12 +214,14 @@ function serializeLobby() {
   return Array.from(lobbyUsers.values())
     .sort((a, b) => {
       if (a.status !== b.status) return a.status === 'idle' ? -1 : 1;
-      return a.name.localeCompare(b.name);
+      return b.stats.rating - a.stats.rating; // Rating မြင့်တဲ့သူ အပေါ်က
     })
     .map((u) => ({
       socketId: u.socketId,
       name: u.name,
       avatar: u.avatar,
+      stats: u.stats,
+      rank: getRankInfo(u.stats.rating),
       status: u.status,
       roomCode: u.roomCode,
     }));
@@ -202,8 +284,11 @@ function getOrCreateRoom(code: string): RoomState {
       nameW: null,
       avatarB: null,
       avatarW: null,
+      statsB: null,
+      statsW: null,
       seatHolds: new Map<PlayerColor, SeatHold>(),
       watchers: new Set<string>(),
+      statsRecorded: false,
       updatedAt: Date.now(),
     };
     rooms.set(code, room);
@@ -219,10 +304,12 @@ function pruneExpiredSeatHolds(room: RoomState, now = Date.now()): void {
         room.sessionB = null;
         room.nameB = null;
         room.avatarB = null;
+        room.statsB = null;
       } else {
         room.sessionW = null;
         room.nameW = null;
         room.avatarW = null;
+        room.statsW = null;
       }
     }
   }
@@ -263,6 +350,10 @@ function serializeRoomState(room: RoomState, yourRole: RoomRole) {
       B: room.avatarB,
       W: room.avatarW,
     },
+    stats: {
+      B: room.statsB,
+      W: room.statsW,
+    },
     watchers: totalParticipants(room),
     version: room.version,
   };
@@ -277,6 +368,67 @@ function broadcastRoomState(io: SocketIOServer, room: RoomState): void {
   for (const sid of socketIds) {
     const role = roleForSocket(room, sid);
     io.to(sid).emit('room-state', serializeRoomState(room, role));
+  }
+}
+
+/**
+ * ပွဲပြီးဆုံးပြီး winner ပေါ်လာတိုင်း Stats ကို တစ်ကြိမ်ပဲ တွက်ချက်ပေးမယ့် function
+ */
+function recordMatchStats(io: SocketIOServer, room: RoomState): void {
+  if (room.statsRecorded) return;
+  if (!room.winner) return;
+  if (!room.sessionB || !room.sessionW) return;
+  if (room.winner === 'DRAW') {
+    // နှစ်ဦးလုံး rating +5, draws+1
+    const bStats = room.statsB ?? getStatsForSession(room.sessionB);
+    const wStats = room.statsW ?? getStatsForSession(room.sessionW);
+    bStats.games += 1;
+    bStats.draws += 1;
+    bStats.rating = Math.max(100, bStats.rating + 5);
+    wStats.games += 1;
+    wStats.draws += 1;
+    wStats.rating = Math.max(100, wStats.rating + 5);
+    setStatsForSession(room.sessionB, bStats);
+    setStatsForSession(room.sessionW, wStats);
+    room.statsB = bStats;
+    room.statsW = wStats;
+  } else {
+    const winnerSession = room.winner === 'B' ? room.sessionB : room.sessionW;
+    const loserSession = room.winner === 'B' ? room.sessionW : room.sessionB;
+    const winnerStats = getStatsForSession(winnerSession);
+    const loserStats = getStatsForSession(loserSession);
+    winnerStats.games += 1;
+    winnerStats.wins += 1;
+    winnerStats.rating += 25;
+    loserStats.games += 1;
+    loserStats.losses += 1;
+    loserStats.rating = Math.max(100, loserStats.rating - 20);
+    setStatsForSession(winnerSession, winnerStats);
+    setStatsForSession(loserSession, loserStats);
+    if (room.winner === 'B') {
+      room.statsB = winnerStats;
+      room.statsW = loserStats;
+    } else {
+      room.statsB = loserStats;
+      room.statsW = winnerStats;
+    }
+  }
+  room.statsRecorded = true;
+
+  // သက်ဆိုင်ရာ ကစားသမားများဆီ stats-updated ပို့
+  const bSocket = room.seatB;
+  const wSocket = room.seatW;
+  if (bSocket && room.statsB) {
+    io.to(bSocket).emit('stats-updated', {
+      stats: room.statsB,
+      rank: getRankInfo(room.statsB.rating),
+    });
+  }
+  if (wSocket && room.statsW) {
+    io.to(wSocket).emit('stats-updated', {
+      stats: room.statsW,
+      rank: getRankInfo(room.statsW.rating),
+    });
   }
 }
 
@@ -305,12 +457,14 @@ function leaveCurrentRoom(
         sessionId: meta.sessionId,
         name: room.nameB,
         avatar: room.avatarB,
+        stats: room.statsB,
         expiresAt: now + RECONCILE_GRACE_MS,
       });
     } else {
       room.sessionB = null;
       room.nameB = null;
       room.avatarB = null;
+      room.statsB = null;
       room.seatHolds.delete('B');
     }
     room.seatB = null;
@@ -321,12 +475,14 @@ function leaveCurrentRoom(
         sessionId: meta.sessionId,
         name: room.nameW,
         avatar: room.avatarW,
+        stats: room.statsW,
         expiresAt: now + RECONCILE_GRACE_MS,
       });
     } else {
       room.sessionW = null;
       room.nameW = null;
       room.avatarW = null;
+      room.statsW = null;
       room.seatHolds.delete('W');
     }
     room.seatW = null;
@@ -398,6 +554,16 @@ async function bootstrap() {
     res.json({ ok: true, rooms: rooms.size, lobbyUsers: lobbyUsers.size });
   });
 
+  app.get('/api/stats/:sessionId', (req, res) => {
+    const sid = req.params.sessionId;
+    if (!sid) {
+      res.status(400).json({ error: 'sessionId required' });
+      return;
+    }
+    const stats = getStatsForSession(sid);
+    res.json({ stats, rank: getRankInfo(stats.rating) });
+  });
+
   const distCandidates = [
     path.resolve(process.cwd(), 'dist'),
     path.resolve(__dirname, 'dist'),
@@ -458,6 +624,7 @@ async function bootstrap() {
       room.lastMove = null;
       room.history = [];
       room.seatHolds.clear();
+      room.statsRecorded = false;
       room.version += 1;
       room.updatedAt = Date.now();
 
@@ -494,6 +661,8 @@ async function bootstrap() {
       const prevNameW = room.nameW;
       const prevAvatarB = room.avatarB;
       const prevAvatarW = room.avatarW;
+      const prevStatsB = room.statsB;
+      const prevStatsW = room.statsW;
 
       room.seatB = prevW;
       room.seatW = prevB;
@@ -503,6 +672,8 @@ async function bootstrap() {
       room.nameW = prevNameB;
       room.avatarB = prevAvatarW;
       room.avatarW = prevAvatarB;
+      room.statsB = prevStatsW;
+      room.statsW = prevStatsB;
       room.seatHolds.clear();
 
       const snap = createInitialSnapshot();
@@ -512,6 +683,7 @@ async function bootstrap() {
       room.winner = null;
       room.lastMove = null;
       room.history = [];
+      room.statsRecorded = false;
       room.version += 1;
       room.updatedAt = Date.now();
 
@@ -551,11 +723,13 @@ async function bootstrap() {
 
       const meta = socketMeta.get(socket.id);
       const existing = lobbyUsers.get(socket.id);
+      const stats = getStatsForSession(sessionId);
       lobbyUsers.set(socket.id, {
         socketId: socket.id,
         sessionId,
         name,
         avatar: avatar ?? existing?.avatar ?? null,
+        stats,
         status: meta ? 'playing' : 'idle',
         roomCode: meta ? meta.roomCode : null,
         updatedAt: Date.now(),
@@ -564,6 +738,8 @@ async function bootstrap() {
       socket.emit('lobby-joined', {
         socketId: socket.id,
         name,
+        stats,
+        rank: getRankInfo(stats.rating),
         ...buildLobbyPayload(),
       });
       broadcastLobby(io);
@@ -582,11 +758,13 @@ async function bootstrap() {
         existing.name = cleanName;
         existing.updatedAt = Date.now();
       } else {
+        const sessionId = meta?.sessionId ?? socket.id;
         lobbyUsers.set(socket.id, {
           socketId: socket.id,
-          sessionId: meta?.sessionId ?? socket.id,
+          sessionId,
           name: cleanName,
           avatar: null,
+          stats: getStatsForSession(sessionId),
           status: meta ? 'playing' : 'idle',
           roomCode: meta ? meta.roomCode : null,
           updatedAt: Date.now(),
@@ -619,11 +797,13 @@ async function bootstrap() {
         existing.avatar = avatar;
         existing.updatedAt = Date.now();
       } else {
+        const sessionId = meta?.sessionId ?? socket.id;
         lobbyUsers.set(socket.id, {
           socketId: socket.id,
-          sessionId: meta?.sessionId ?? socket.id,
+          sessionId,
           name: 'ကစားသမား',
           avatar,
+          stats: getStatsForSession(sessionId),
           status: meta ? 'playing' : 'idle',
           roomCode: meta ? meta.roomCode : null,
           updatedAt: Date.now(),
@@ -740,8 +920,12 @@ async function bootstrap() {
       const room = getOrCreateRoom(roomCode);
       room.nameB = challenger.name;
       room.avatarB = challenger.avatar;
+      room.statsB = challenger.stats;
+      room.sessionB = challenger.sessionId;
       room.nameW = target.name;
       room.avatarW = target.avatar;
+      room.statsW = target.stats;
+      room.sessionW = target.sessionId;
 
       clearChallengesForSocket(challengerSocketId);
       clearChallengesForSocket(socket.id);
@@ -806,11 +990,14 @@ async function bootstrap() {
       const existingLobby = lobbyUsers.get(socket.id);
       const effectiveName = incomingName ?? existingLobby?.name ?? 'ကစားသမား';
       const effectiveAvatar = incomingAvatar ?? existingLobby?.avatar ?? null;
+      const effectiveStats = getStatsForSession(sessionId);
+
       lobbyUsers.set(socket.id, {
         socketId: socket.id,
         sessionId,
         name: effectiveName,
         avatar: effectiveAvatar,
+        stats: effectiveStats,
         status: 'playing',
         roomCode,
         updatedAt: Date.now(),
@@ -835,6 +1022,7 @@ async function bootstrap() {
         room.sessionB = sessionId;
         room.nameB = incomingName ?? heldB.name ?? effectiveName;
         room.avatarB = incomingAvatar ?? heldB.avatar ?? effectiveAvatar;
+        room.statsB = effectiveStats;
         room.seatHolds.delete('B');
       } else if (heldW && heldW.sessionId === sessionId && !room.seatW) {
         assignedRole = 'W';
@@ -842,41 +1030,48 @@ async function bootstrap() {
         room.sessionW = sessionId;
         room.nameW = incomingName ?? heldW.name ?? effectiveName;
         room.avatarW = incomingAvatar ?? heldW.avatar ?? effectiveAvatar;
+        room.statsW = effectiveStats;
         room.seatHolds.delete('W');
       } else if (room.sessionB === sessionId && !room.seatB) {
         assignedRole = 'B';
         room.seatB = socket.id;
         room.nameB = incomingName ?? room.nameB ?? effectiveName;
         room.avatarB = incomingAvatar ?? room.avatarB ?? effectiveAvatar;
+        room.statsB = effectiveStats;
       } else if (room.sessionW === sessionId && !room.seatW) {
         assignedRole = 'W';
         room.seatW = socket.id;
         room.nameW = incomingName ?? room.nameW ?? effectiveName;
         room.avatarW = incomingAvatar ?? room.avatarW ?? effectiveAvatar;
+        room.statsW = effectiveStats;
       } else if (preferredRole === 'B' && !room.seatB && !room.seatHolds.has('B')) {
         assignedRole = 'B';
         room.seatB = socket.id;
         room.sessionB = sessionId;
         room.nameB = effectiveName;
         room.avatarB = effectiveAvatar;
+        room.statsB = effectiveStats;
       } else if (preferredRole === 'W' && !room.seatW && !room.seatHolds.has('W')) {
         assignedRole = 'W';
         room.seatW = socket.id;
         room.sessionW = sessionId;
         room.nameW = effectiveName;
         room.avatarW = effectiveAvatar;
+        room.statsW = effectiveStats;
       } else if (!room.seatB && !room.seatHolds.has('B')) {
         assignedRole = 'B';
         room.seatB = socket.id;
         room.sessionB = sessionId;
         room.nameB = effectiveName;
         room.avatarB = effectiveAvatar;
+        room.statsB = effectiveStats;
       } else if (!room.seatW && !room.seatHolds.has('W')) {
         assignedRole = 'W';
         room.seatW = socket.id;
         room.sessionW = sessionId;
         room.nameW = effectiveName;
         room.avatarW = effectiveAvatar;
+        room.statsW = effectiveStats;
       } else {
         assignedRole = 'Watch';
         room.watchers.add(socket.id);
@@ -973,6 +1168,13 @@ async function bootstrap() {
         history: room.history,
         version: room.version,
       });
+
+      // winner ပေါ်လာရင် stats တွက်
+      if (winner) {
+        recordMatchStats(io, room);
+        broadcastLobby(io);
+      }
+
       broadcastRoomState(io, room);
     });
 
