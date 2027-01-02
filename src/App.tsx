@@ -499,7 +499,6 @@ export default function App() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const statsRecordedRoomRef = useRef<string | null>(null);
   const archivedRoomRef = useRef<string | null>(null);
-  const flippedRoomRef = useRef<string | null>(null);
 
   mutedRef.current = muted;
   activeRoomRef.current = activeRoomCode;
@@ -548,16 +547,15 @@ export default function App() {
     }
   }, [winner, isLive]);
 
-  // ✅ Online မှာ — သင့်အရောင်က အမြဲ အောက်မှာ ရှိအောင်
-  //    W → flipped=false (W အောက်မှာ)
-  //    B → flipped=true  (B အောက်မှာ)
-  //    Watch → flipped=false (ပုံမှန်)
+  // ✅ အလှည့်အလိုက် ဘုတ်လှန်ခြင်း — သင့်အလှည့်မှာ သင့်အကောင်တွေ အောက်မှာ
   useEffect(() => {
     if (!isLive) return;
-    if (role === 'W') setFlipped(false);
-    else if (role === 'B') setFlipped(true);
-    else setFlipped(false); // Watch
-  }, [isLive, role]);
+    if (role !== 'W' && role !== 'B') {
+      setFlipped(false);
+      return;
+    }
+    setFlipped(turn !== role);
+  }, [turn, isLive, role]);
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -914,14 +912,6 @@ export default function App() {
       setActiveAnimation(null);
       setUnreadChatCount(0);
       clearSelection();
-
-      // ✅ အခန်းအသစ်ဝင်တဲ့အခါ တစ်ခါပဲ Flip ဆုံးဖြတ်
-      //    (တစ်ဖက်ရွှေ့တိုင်း Flip မပြောင်းဘူး)
-      if (flippedRoomRef.current !== payload.roomCode) {
-        flippedRoomRef.current = payload.roomCode;
-        if (payload.yourRole === 'B') setFlipped(true);
-        else setFlipped(false);
-      }
     },
     [clearSelection]
   );
@@ -1282,7 +1272,6 @@ export default function App() {
       setIsConnecting(true);
       statsRecordedRoomRef.current = null;
       setHintMovesLeft(3);
-      flippedRoomRef.current = null;
 
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
@@ -1320,7 +1309,6 @@ export default function App() {
     prevWatchersRef.current = 0;
     preferredRoleRef.current = null;
     activeRoomRef.current = null;
-    flippedRoomRef.current = null;
     setActiveRoomCode(null);
     setOpponentName(null);
     setSeatNames({ B: null, W: null });
@@ -1987,7 +1975,7 @@ export default function App() {
             unreadChatCount={unreadChatCount}
             role={role}
             onToggleFlip={() => {
-              if (isLive) return; // Online မှာ Flip ခလုတ် အလုပ်မလုပ်
+              if (isLive) return;
               setFlipped((f) => !f);
             }}
             onToggleMute={() => setMuted((m) => !m)}
@@ -2262,6 +2250,16 @@ export default function App() {
                 📂 မှတ်တမ်းများ ({archivedMatches.length})
               </button>
             </div>
+
+            {/* ✅ မှတ်တမ်း သိမ်းမယ် ခလုတ် */}
+            <button
+              type="button"
+              onClick={() => archiveAndDownloadMatch()}
+              disabled={history.length === 0}
+              className="w-full shrink-0 rounded-lg bg-gradient-to-b from-emerald-500 to-emerald-700 px-2.5 py-1.5 text-center text-[11px] font-semibold text-white hover:from-emerald-400 hover:to-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+            >
+              💾 မှတ်တမ်း သိမ်းမယ် (JSON){history.length > 0 ? ` — ${history.length} ရွှေ့မှု` : ''}
+            </button>
 
             <div className="shrink-0 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2.5">
               <div className="flex items-center gap-2.5">
