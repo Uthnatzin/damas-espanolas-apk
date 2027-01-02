@@ -55,7 +55,16 @@ interface SidePanelProps {
   statusNote?: string | null;
 }
 
-const QUICK_REPLIES = ['မင်္ဂလာပါ', 'ကောင်းလိုက်တာ', 'နောက်တစ်ပွဲ', 'ကျေးဇူးပါ'];
+const QUICK_REPLIES = [
+  'မင်္ဂလာပါ',
+  'ကောင်းလိုက်တာ',
+  'နောက်တစ်ပွဲ',
+  'ကျေးဇူးပါ',
+  'ရှုံးပြီ',
+  'သရေ',
+  'အားရှိပါတယ်',
+  'ဒီတစ်ခါ ငါအနိုင်ရမယ်',
+];
 
 function formatTime(ts: number): string {
   try {
@@ -146,7 +155,7 @@ export function SidePanel({
       lang="my"
       className="teak-panel mm-unicode flex w-full min-w-0 flex-col gap-3 overflow-hidden rounded-xl p-3 sm:p-4"
     >
-      {/* Primary actions row: Study / Replay, Flip, Reset, Audio */}
+      {/* Primary actions row */}
       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <button
           type="button"
@@ -157,7 +166,7 @@ export function SidePanel({
               : 'border border-[#d9a758]/25 bg-[#24160e] text-[#f3dfb8] hover:border-amber-400/45 hover:bg-[#332014]'
           }`}
         >
-          Study / Replay{studyMode ? ' (On)' : ''}
+          လေ့လာ / ပြန်ကြည့်{studyMode ? ' (ဖွင့်ထား)' : ''}
         </button>
 
         <button
@@ -165,13 +174,13 @@ export function SidePanel({
           onClick={onToggleFlip}
           title={
             flipped
-              ? 'Orientation: 01–04 top, 29–32 bottom'
-              : 'Orientation: 32–29 top, 04–01 bottom'
+              ? 'အစီအစဉ်: 01–04 အပေါ်၊ 29–32 အောက်'
+              : 'အစီအစဉ်: 32–29 အပေါ်၊ 04–01 အောက်'
           }
           className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2.5 text-xs font-medium text-[#e9d7bc] transition-colors hover:border-amber-400/45 hover:bg-[#332014] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-9 sm:px-3"
         >
           <RefreshCw className="h-3.5 w-3.5 text-amber-300" />
-          Flip
+          ဘုတ်လှန်မယ်
         </button>
 
         <button
@@ -181,28 +190,28 @@ export function SidePanel({
           className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9a758]/25 bg-[#24160e] px-2.5 text-xs font-medium text-[#e9d7bc] transition-colors hover:border-amber-400/45 hover:bg-[#332014] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-9 sm:px-3"
         >
           <RotateCcw className="h-3.5 w-3.5 text-amber-300" />
-          Reset
+          အစပြန်စမယ်
         </button>
 
         <button
           type="button"
           onClick={onToggleMute}
-          aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
-          title={muted ? 'Unmute sounds' : 'Mute sounds'}
+          aria-label={muted ? 'အသံပြန်ဖွင့်' : 'အသံပိတ်'}
+          title={muted ? 'အသံပြန်ဖွင့်' : 'အသံပိတ်'}
           className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#d9a758]/25 bg-[#24160e] text-[#e9d7bc] transition-colors hover:border-amber-400/45 hover:bg-[#332014] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer sm:h-9 sm:w-9"
         >
           {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-amber-300" />}
         </button>
       </div>
 
-      {/* Unboxed material & rule summary */}
+      {/* Material & rule summary */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[#d9a758]/20 py-2 text-xs text-[#cbb9a2]">
         <div className="font-mono tabular-nums">
-          <span className="text-[#f8eedf]">W: {wTotal}</span>
-          {counts.whiteKings > 0 && <span className="text-amber-300"> ({counts.whiteKings}D)</span>}
+          <span className="text-[#f8eedf]">အဖြူ: {wTotal}</span>
+          {counts.whiteKings > 0 && <span className="text-amber-300"> ({counts.whiteKings} ဘုရင်)</span>}
           <span aria-hidden="true"> · </span>
-          <span className="text-[#f8eedf]">B: {bTotal}</span>
-          {counts.blackKings > 0 && <span className="text-amber-300"> ({counts.blackKings}D)</span>}
+          <span className="text-[#f8eedf]">အနက်: {bTotal}</span>
+          {counts.blackKings > 0 && <span className="text-amber-300"> ({counts.blackKings} ဘုရင်)</span>}
         </div>
         <div className="font-medium text-[#f3dfb8]">
           {winner
@@ -212,8 +221,8 @@ export function SidePanel({
             : hasMandatoryCapture
               ? `အတင်းစားရန် (${turn})`
               : isLive
-                ? `Live · ${turn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အလှည့်${role ? ` (${role})` : ''}`
-                : `${flipped ? '29–32 bottom' : '04–01 bottom'}`}
+                ? `တိုက်ရိုက် · ${turn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အလှည့်${role ? ` (${role})` : ''}`
+                : `${flipped ? '29–32 အောက်ခြေ' : '04–01 အောက်ခြေ'}`}
         </div>
       </div>
 
@@ -252,7 +261,7 @@ export function SidePanel({
               : 'text-[#cbb9a2] hover:text-[#f8eedf]'
           }`}
         >
-          Moves ({history.length})
+          ရွှေ့မှတ်တမ်း ({history.length})
         </button>
         <button
           type="button"
@@ -267,7 +276,7 @@ export function SidePanel({
           }`}
         >
           <MessageSquare className="h-3.5 w-3.5" />
-          <span>Chat</span>
+          <span>စကားပြော</span>
           {unreadChatCount > 0 && (
             <span className="rounded-full bg-amber-500 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-[#23150b]">
               {unreadChatCount > 99 ? '99+' : unreadChatCount}
@@ -285,7 +294,7 @@ export function SidePanel({
                 type="button"
                 onClick={() => onSelectReplayIndex(0)}
                 disabled={history.length === 0 || replayIndex === 0}
-                aria-label="First position"
+                aria-label="ပထမဆုံးအခြေအနေ"
                 className="inline-flex h-9 w-8 items-center justify-center rounded text-[#e9d7bc] hover:bg-[#332014] active:bg-[#3e281b] disabled:opacity-30 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
               >
                 <ChevronsLeft className="h-4 w-4" />
@@ -294,7 +303,7 @@ export function SidePanel({
                 type="button"
                 onClick={() => onSelectReplayIndex(Math.max(0, replayIndex - 1))}
                 disabled={history.length === 0 || replayIndex === 0}
-                aria-label="Previous move"
+                aria-label="ယခင်ရွှေ့မှု"
                 className="inline-flex h-9 w-8 items-center justify-center rounded text-[#e9d7bc] hover:bg-[#332014] active:bg-[#3e281b] disabled:opacity-30 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -303,7 +312,7 @@ export function SidePanel({
                 type="button"
                 onClick={onTogglePlayReplay}
                 disabled={history.length === 0}
-                aria-label={isPlayingReplay ? 'Pause replay' : 'Play replay'}
+                aria-label={isPlayingReplay ? 'ပြန်ကြည့်မှု ခေတ္တရပ်' : 'ပြန်ကြည့်မှု စတင်'}
                 className="inline-flex h-9 w-8 items-center justify-center rounded text-amber-300 hover:bg-[#332014] active:bg-[#3e281b] disabled:opacity-30 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
               >
                 {isPlayingReplay ? (
@@ -316,7 +325,7 @@ export function SidePanel({
                 type="button"
                 onClick={() => onSelectReplayIndex(Math.min(history.length, replayIndex + 1))}
                 disabled={history.length === 0 || replayIndex >= history.length}
-                aria-label="Next move"
+                aria-label="နောက်ရွှေ့မှု"
                 className="inline-flex h-9 w-8 items-center justify-center rounded text-[#e9d7bc] hover:bg-[#332014] active:bg-[#3e281b] disabled:opacity-30 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -325,7 +334,7 @@ export function SidePanel({
                 type="button"
                 onClick={() => onSelectReplayIndex(history.length)}
                 disabled={history.length === 0 || replayIndex >= history.length}
-                aria-label="Latest move"
+                aria-label="နောက်ဆုံးရွှေ့မှု"
                 className="inline-flex h-9 w-8 items-center justify-center rounded text-[#e9d7bc] hover:bg-[#332014] active:bg-[#3e281b] disabled:opacity-30 cursor-pointer disabled:cursor-default sm:h-7 sm:w-7"
               >
                 <ChevronsRight className="h-4 w-4" />
@@ -337,10 +346,10 @@ export function SidePanel({
                 onClick={() => setShowLegend((s) => !s)}
                 className="whitespace-nowrap py-1 text-[11px] font-medium text-amber-300/90 underline-offset-2 hover:text-amber-200 hover:underline cursor-pointer sm:py-0"
               >
-                {showLegend ? 'Hide key' : 'Symbols'}
+                {showLegend ? 'သင်္ကေတဖျောက်' : 'သင်္ကေတများ'}
               </button>
               <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-[#cbb9a2]">
-                Ply {replayIndex}/{history.length}
+                အလှည့် {replayIndex}/{history.length}
               </span>
             </div>
           </div>
@@ -360,11 +369,11 @@ export function SidePanel({
           <div className="damas-scroll h-[220px] overflow-y-auto rounded-lg border border-[#d9a758]/20 bg-[#1a100a] p-2 sm:h-[260px]">
             {history.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs text-[#9e8973]">
-                <p>No moves yet.</p>
+                <p>ရွှေ့မှတ်တမ်း မရှိသေးပါ။</p>
                 <p>
                   {isLive
-                    ? 'Waiting for the first move.'
-                    : 'Tap a piece to start in Study / Replay.'}
+                    ? 'ပထမဆုံးရွှေ့မှုကို စောင့်နေသည်။'
+                    : 'လေ့လာ/ပြန်ကြည့်ရန် ခွေးတစ်ကောင်ကို နှိပ်ပါ။'}
                 </p>
               </div>
             ) : (
@@ -418,8 +427,8 @@ export function SidePanel({
         <div className="flex flex-col gap-2.5">
           {!isLive ? (
             <div className="flex h-[260px] flex-col items-center justify-center gap-1 rounded-lg border border-[#d9a758]/20 bg-[#1a100a] px-4 text-center text-xs text-[#9e8973]">
-              <p className="font-medium text-[#f3dfb8]">Live room မချိတ်ရသေးပါ။</p>
-              <p>Lobby သို့မဟုတ် Room code နဲ့ ချိတ်ဆက်မှ စာတိုပို့လို့ ရပါမည်။</p>
+              <p className="font-medium text-[#f3dfb8]">တိုက်ရိုက်အခန်း မချိတ်ရသေးပါ။</p>
+              <p>စုရပ် (Lobby) သို့မဟုတ် အခန်းကုဒ်နဲ့ ချိတ်ဆက်မှ စာတိုပို့လို့ ရပါမည်။</p>
             </div>
           ) : (
             <>
@@ -505,7 +514,7 @@ export function SidePanel({
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-3 text-xs font-semibold text-[#23150b] transition-transform hover:from-amber-400 hover:to-amber-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  Send
+                  ပို့မယ်
                 </button>
               </form>
             </>
