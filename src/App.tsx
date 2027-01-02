@@ -547,12 +547,12 @@ export default function App() {
     }
   }, [winner, isLive]);
 
-  // ✅ အလှည့်တိုင်း (turn ပြောင်းတိုင်း) အခုစရွှေ့မယ့်သူရဲ့ အရောင်က အောက်ဖက်မှာ ရှိအောင် Flip လုပ်ပါ
+  // ✅ စားပွဲမှာထိုင်ကစားသလို ကိုယ့်ရောင်စုံကိုပဲ အောက်ဖက်ကနေ အမြဲမြင်ရအောင်
   useEffect(() => {
     if (!isLive) return;
-    if (role !== 'W' && role !== 'B') return;
-    setFlipped(turn === 'B');
-  }, [turn, isLive, role]);
+    if (role === 'B') setFlipped(true);
+    else if (role === 'W') setFlipped(false);
+  }, [isLive, role]);
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -910,10 +910,11 @@ export default function App() {
       setUnreadChatCount(0);
       clearSelection();
 
-      // ✅ အခုစရွှေ့မယ့်သူ (payload.turn) ရဲ့ အရောင်က အောက်ဖက်မှာ ရှိအောင် သတ်မှတ်
-      if (payload.turn === 'B') {
+      // ✅ ကိုယ့်ရောင်စုံ (yourRole) ပေါ်မူတည်ပြီး မြင်ကွင်းသတ်မှတ်
+      //    (အလှည့်တိုင်း မလှန်)
+      if (payload.yourRole === 'B') {
         setFlipped(true);
-      } else {
+      } else if (payload.yourRole === 'W') {
         setFlipped(false);
       }
     },
