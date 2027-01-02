@@ -74,10 +74,22 @@ export interface PlayerStats {
   rating: number;
 }
 
+export interface ArchivedMatch {
+  id: string;
+  title: string;
+  roomCode: string | null;
+  mode: 'solo' | 'online';
+  winner: PlayerColor | 'DRAW' | null;
+  history: MoveRecord[];
+  startingTurn: PlayerColor;
+  savedAt: number;
+}
+
 const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
 const PLAYER_NAME_KEY = 'damas_player_name_v1';
 const PLAYER_AVATAR_KEY = 'damas_player_avatar_v1';
 const PLAYER_STATS_KEY = 'damas_player_stats_v1';
+const MATCH_ARCHIVE_KEY = 'damas_match_archives_v1';
 const TUTORIAL_SEEN_KEY = 'damas_tutorial_seen_v1';
 const DAILY_REWARD_KEY = 'damas_daily_reward_v1';
 const CHALLENGE_TIMEOUT_SEC = 30;
@@ -200,6 +212,96 @@ function savePlayerStats(stats: PlayerStats): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function loadArchivedMatches(): ArchivedMatch[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(MATCH_ARCHIVE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (m) => m && typeof m.id === 'string' && Array.isArray(m.history) && m.history.length > 0
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveArchivedMatches(matches: ArchivedMatch[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(MATCH_ARCHIVE_KEY, JSON.stringify(matches));
+  } catch {
+    // 5MB ပြည့်ရင် ignore
+  }
+}
+
+function buildArchivePayload(match: ArchivedMatch) {
+  return {
+    app: 'damas-espanolas',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    match,
+  };
+}
+
+function downloadJsonFile(filename: string, data: unknown): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch {
+    // ignore
+  }
+}
+
+function saveMatchAsJson(match: ArchivedMatch): void {
+  const stamp = new Date(match.savedAt).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const safeTitle = match.title.replace(/[^a-zA-Z0-9-_]/g, '_').slice(0, 40);
+  downloadJsonFile(`damas-match-${stamp}-${safeTitle}.json`, buildArchivePayload(match));
+}
+
+async function readMatchFromJsonFile(file: File): Promise<ArchivedMatch> {
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('ဖိုင်ဆိုဒ် 5MB အောက်သာ ခွင့်ပြုပါသည်။');
+  }
+  const text = await file.text();
+  const parsed = JSON.parse(text) as unknown;
+  const obj =
+    parsed && typeof parsed === 'object'
+      ? (parsed as { match?: unknown; history?: unknown })
+      : null;
+  const rawMatch =
+    obj && obj.match && typeof obj.match === 'object'
+      ? (obj.match as Partial<ArchivedMatch>)
+      : (obj as Partial<ArchivedMatch> | null);
+  if (!rawMatch || !Array.isArray(rawMatch.history) || rawMatch.history.length === 0) {
+    throw new Error('ဖိုင်ထဲမှာ မှတ်တမ်း မတွေ့ပါ။');
+  }
+  return {
+    id: typeof rawMatch.id === 'string' ? rawMatch.id : `imported-${Date.now()}`,
+    title: typeof rawMatch.title === 'string' ? rawMatch.title : 'Imported Match',
+    roomCode: typeof rawMatch.roomCode === 'string' ? rawMatch.roomCode : null,
+    mode: rawMatch.mode === 'online' ? 'online' : 'solo',
+    winner:
+      rawMatch.winner === 'W' || rawMatch.winner === 'B' || rawMatch.winner === 'DRAW'
+        ? rawMatch.winner
+        : null,
+    history: rawMatch.history,
+    startingTurn: rawMatch.startingTurn === 'B' ? 'B' : 'W',
+    savedAt: typeof rawMatch.savedAt === 'number' ? rawMatch.savedAt : Date.now(),
+  };
 }
 
 function getRankInfo(rating: number): { label: string; color: string } {
@@ -325,6 +427,11 @@ export default function App() {
   const [playerStats, setPlayerStats] = useState<PlayerStats>(() => loadPlayerStats());
   const [editingName, setEditingName] = useState<boolean>(false);
 
+  const [archivedMatches, setArchivedMatches] = useState<ArchivedMatch[]>(() =>
+    loadArchivedMatches()
+  );
+  const [archivesOpen, setArchivesOpen] = useState(false);
+
   const [lobbyOpen, setLobbyOpen] = useState<boolean>(false);
   const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayerItem[]>([]);
   const [onlineCount, setOnlineCount] = useState(0);
@@ -391,6 +498,8 @@ export default function App() {
   const hasJoinedOnceRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const statsRecordedRoomRef = useRef<string | null>(null);
+  const archivedRoomRef = useRef<string | null>(null);
+  const flippedRoomRef = useRef<string | null>(null);
 
   mutedRef.current = muted;
   activeRoomRef.current = activeRoomCode;
@@ -438,6 +547,17 @@ export default function App() {
       setResultModalOpen(false);
     }
   }, [winner, isLive]);
+
+  // ✅ Online မှာ — သင့်အရောင်က အမြဲ အောက်မှာ ရှိအောင်
+  //    W → flipped=false (W အောက်မှာ)
+  //    B → flipped=true  (B အောက်မှာ)
+  //    Watch → flipped=false (ပုံမှန်)
+  useEffect(() => {
+    if (!isLive) return;
+    if (role === 'W') setFlipped(false);
+    else if (role === 'B') setFlipped(true);
+    else setFlipped(false); // Watch
+  }, [isLive, role]);
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -527,6 +647,97 @@ export default function App() {
   const clearSelection = useCallback(() => {
     setSelectedSquare(null);
     setPendingPath([]);
+  }, []);
+
+  const archiveAndDownloadMatch = useCallback(
+    (opts?: { roomCode?: string | null; mode?: 'solo' | 'online' }) => {
+      if (history.length === 0) return;
+      const mode = opts?.mode ?? playMode;
+      const roomCode = opts?.roomCode ?? activeRoomCode;
+      const archived: ArchivedMatch = {
+        id: `match-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: `${mode === 'online' ? `Room #${roomCode || '?'}` : 'Solo'} — ${
+          history.length
+        } ရွှေ့မှု`,
+        roomCode,
+        mode,
+        winner,
+        history: [...history],
+        startingTurn,
+        savedAt: Date.now(),
+      };
+      saveMatchAsJson(archived);
+      setArchivedMatches((prev) => {
+        const next = [archived, ...prev];
+        saveArchivedMatches(next);
+        return next;
+      });
+      flashNote('မှတ်တမ်း JSON ဖိုင် သိမ်းလိုက်ပါပြီ။');
+    },
+    [activeRoomCode, flashNote, history, playMode, startingTurn, winner]
+  );
+
+  const openArchivedMatchFromFile = useCallback(
+    async (file: File | null | undefined) => {
+      if (!file) return;
+      try {
+        const match = await readMatchFromJsonFile(file);
+        const snap = createInitialSnapshot();
+        const lastRec = match.history[match.history.length - 1];
+        setBaseSnapshot({ ...snap, turn: match.startingTurn });
+        setBoard(lastRec?.boardAfter ?? snap.board);
+        setTurn(lastRec ? opponentOf(lastRec.player) : match.startingTurn);
+        setStartingTurn(match.startingTurn);
+        startingTurnRef.current = match.startingTurn;
+        setHistory(match.history);
+        setReplayIndex(match.history.length);
+        setWinner(match.winner);
+        setLastMove(null);
+        setStudyMode(true);
+        setIsPlayingReplay(false);
+        setActiveRoomCode(null);
+        setIsLive(false);
+        setPlayMode('solo');
+        clearSelection();
+        flashNote(`မှတ်တမ်း ပြန်ကြည့်နေသည် (${match.history.length} ရွှေ့မှု)`);
+      } catch (err) {
+        flashNote(err instanceof Error ? err.message : 'ဖိုင်ဖတ်၍ မရပါ။');
+      }
+    },
+    [clearSelection, flashNote]
+  );
+
+  const openArchivedMatch = useCallback(
+    (match: ArchivedMatch) => {
+      setArchivesOpen(false);
+      const snap = createInitialSnapshot();
+      const lastRec = match.history[match.history.length - 1];
+      setBaseSnapshot({ ...snap, turn: match.startingTurn });
+      setBoard(lastRec?.boardAfter ?? snap.board);
+      setTurn(lastRec ? opponentOf(lastRec.player) : match.startingTurn);
+      setStartingTurn(match.startingTurn);
+      startingTurnRef.current = match.startingTurn;
+      setHistory(match.history);
+      setReplayIndex(match.history.length);
+      setWinner(match.winner);
+      setLastMove(null);
+      setStudyMode(true);
+      setIsPlayingReplay(false);
+      setActiveRoomCode(null);
+      setIsLive(false);
+      setPlayMode('solo');
+      clearSelection();
+      flashNote(`မှတ်တမ်း ပြန်ကြည့်နေသည် (${match.history.length} ရွှေ့မှု)`);
+    },
+    [clearSelection, flashNote]
+  );
+
+  const deleteArchivedMatch = useCallback((id: string) => {
+    setArchivedMatches((prev) => {
+      const next = prev.filter((m) => m.id !== id);
+      saveArchivedMatches(next);
+      return next;
+    });
   }, []);
 
   const openViberGroup = useCallback(() => {
@@ -658,7 +869,12 @@ export default function App() {
       savePlayerStats(next);
       return next;
     });
-  }, [winner, isLive, activeRoomCode, role]);
+
+    if (archivedRoomRef.current !== activeRoomCode) {
+      archivedRoomRef.current = activeRoomCode;
+      archiveAndDownloadMatch({ roomCode: activeRoomCode, mode: 'online' });
+    }
+  }, [winner, isLive, activeRoomCode, role, archiveAndDownloadMatch]);
 
   const applyRoomState = useCallback(
     (payload: RoomStatePayload) => {
@@ -676,7 +892,6 @@ export default function App() {
       setIsLive(true);
       setIsConnecting(false);
       setRole(payload.yourRole);
-      setFlipped(payload.yourRole === 'B');
       setPlayersOnline(payload.players ?? { B: false, W: false });
       setSeatNames({
         B: payload.names?.B ?? null,
@@ -699,6 +914,14 @@ export default function App() {
       setActiveAnimation(null);
       setUnreadChatCount(0);
       clearSelection();
+
+      // ✅ အခန်းအသစ်ဝင်တဲ့အခါ တစ်ခါပဲ Flip ဆုံးဖြတ်
+      //    (တစ်ဖက်ရွှေ့တိုင်း Flip မပြောင်းဘူး)
+      if (flippedRoomRef.current !== payload.roomCode) {
+        flippedRoomRef.current = payload.roomCode;
+        if (payload.yourRole === 'B') setFlipped(true);
+        else setFlipped(false);
+      }
     },
     [clearSelection]
   );
@@ -1059,6 +1282,7 @@ export default function App() {
       setIsConnecting(true);
       statsRecordedRoomRef.current = null;
       setHintMovesLeft(3);
+      flippedRoomRef.current = null;
 
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
@@ -1081,6 +1305,10 @@ export default function App() {
   );
 
   const leaveRoom = useCallback(() => {
+    if (history.length > 0 && isLive) {
+      archiveAndDownloadMatch();
+    }
+
     const socket = socketRef.current;
     if (socket?.connected) {
       if (activeRoomRef.current) {
@@ -1092,6 +1320,7 @@ export default function App() {
     prevWatchersRef.current = 0;
     preferredRoleRef.current = null;
     activeRoomRef.current = null;
+    flippedRoomRef.current = null;
     setActiveRoomCode(null);
     setOpponentName(null);
     setSeatNames({ B: null, W: null });
@@ -1112,7 +1341,7 @@ export default function App() {
     clearRoomQueryParam();
     clearSelection();
     flashNote('Offline Solo mode သို့ ပြန်ထွက်လိုက်ပါပြီ။');
-  }, [clearSelection, flashNote]);
+  }, [archiveAndDownloadMatch, clearSelection, flashNote, history.length, isLive]);
 
   const handleSavePlayerName = useCallback(
     (raw?: string) => {
@@ -1474,6 +1703,10 @@ export default function App() {
   }, [flashNote, hintMovesLeft, isLive, legalMoves, studyMode, winner]);
 
   const handleReset = useCallback(() => {
+    if (history.length > 0 && !isLive) {
+      archiveAndDownloadMatch({ mode: 'solo', roomCode: null });
+    }
+
     if (isLive && activeRoomRef.current && socketRef.current?.connected) {
       socketRef.current.emit('reset-room', { roomCode: activeRoomRef.current });
       return;
@@ -1498,9 +1731,12 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-  }, [clearSelection, isLive]);
+  }, [archiveAndDownloadMatch, clearSelection, history.length, isLive]);
 
   const handleRematch = useCallback(() => {
+    if (history.length > 0) {
+      archiveAndDownloadMatch({ roomCode: activeRoomCode, mode: 'online' });
+    }
     if (isLive && socketRef.current?.connected) {
       socketRef.current.emit('rematch');
       setResultModalOpen(false);
@@ -1510,7 +1746,7 @@ export default function App() {
       handleReset();
       setResultModalOpen(false);
     }
-  }, [flashNote, handleReset, isLive]);
+  }, [activeRoomCode, archiveAndDownloadMatch, flashNote, handleReset, history.length, isLive]);
 
   useEffect(() => {
     if (!isPlayingReplay || history.length === 0) return;
@@ -1750,7 +1986,10 @@ export default function App() {
             chatMessages={chatMessages}
             unreadChatCount={unreadChatCount}
             role={role}
-            onToggleFlip={() => setFlipped((f) => !f)}
+            onToggleFlip={() => {
+              if (isLive) return; // Online မှာ Flip ခလုတ် အလုပ်မလုပ်
+              setFlipped((f) => !f);
+            }}
             onToggleMute={() => setMuted((m) => !m)}
             onReset={handleReset}
             onToggleStudyMode={() => {
@@ -1943,24 +2182,33 @@ export default function App() {
             <p className="mt-2 text-xs text-[#f8eedf]">
               Rating ပြောင်းလဲမှု: {lastRatingDelta >= 0 ? `+${lastRatingDelta}` : lastRatingDelta}
             </p>
-            <div className="mt-4 flex items-center gap-2">
+            <div className="mt-4 flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setResultModalOpen(false);
-                  leaveRoom();
-                }}
-                className="flex-1 rounded-lg border border-[#d9a758]/30 bg-[#24160e] py-2 text-xs font-semibold text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+                onClick={() => archiveAndDownloadMatch()}
+                className="w-full rounded-lg bg-gradient-to-b from-emerald-500 to-emerald-700 py-2 text-xs font-semibold text-white hover:from-emerald-400 hover:to-emerald-600 cursor-pointer"
               >
-                ထွက်မယ်
+                💾 မှတ်တမ်း သိမ်းမယ် (JSON)
               </button>
-              <button
-                type="button"
-                onClick={handleRematch}
-                className="flex-1 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 py-2 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
-              >
-                ပြန်ကစားမယ်
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResultModalOpen(false);
+                    leaveRoom();
+                  }}
+                  className="flex-1 rounded-lg border border-[#d9a758]/30 bg-[#24160e] py-2 text-xs font-semibold text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+                >
+                  ထွက်မယ်
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRematch}
+                  className="flex-1 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 py-2 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
+                >
+                  ပြန်ကစားမယ်
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1992,6 +2240,28 @@ export default function App() {
             >
               📖 App စတင်အသုံးပြုပုံ
             </button>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <label className="flex-1 cursor-pointer rounded-lg border border-sky-400/40 bg-[#1a2430] px-2.5 py-1.5 text-center text-[11px] font-semibold text-sky-200 hover:bg-[#243040]">
+                📥 မှတ်တမ်း ဖိုင်တင်မယ်
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(e) => {
+                    void openArchivedMatchFromFile(e.target.files?.[0]);
+                    e.currentTarget.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setArchivesOpen(true)}
+                className="flex-1 rounded-lg border border-amber-400/40 bg-[#2b1c12] px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-[#3d281b] cursor-pointer"
+              >
+                📂 မှတ်တမ်းများ ({archivedMatches.length})
+              </button>
+            </div>
 
             <div className="shrink-0 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2.5">
               <div className="flex items-center gap-2.5">
@@ -2197,6 +2467,78 @@ export default function App() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {archivesOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
+          <div className="teak-panel max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-400/40 p-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-amber-300">မှတ်တမ်းများ (Backup)</h2>
+              <button
+                type="button"
+                onClick={() => setArchivesOpen(false)}
+                className="rounded-lg border border-[#d9a758]/30 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] cursor-pointer"
+              >
+                ပိတ်မယ်
+              </button>
+            </div>
+
+            {archivedMatches.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-4 text-center text-xs text-[#9e8973]">
+                သိမ်းထားတဲ့ မှတ်တမ်း မရှိသေးပါ။
+              </div>
+            ) : (
+              <div className="mt-3 flex flex-col gap-2">
+                {archivedMatches.map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-[#f8eedf]">
+                          {m.title}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-[#cbb9a2]">
+                          {m.mode === 'online' ? 'Online' : 'Solo'} ·{' '}
+                          {m.winner === 'DRAW'
+                            ? 'သရေ'
+                            : m.winner
+                              ? `${m.winner === 'W' ? 'အဖြူ' : 'အနက်'} အနိုင်`
+                              : 'မပြီးဆုံး'}{' '}
+                          · {new Date(m.savedAt).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openArchivedMatch(m)}
+                          className="rounded-lg bg-gradient-to-b from-sky-500 to-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:from-sky-400 hover:to-sky-600 cursor-pointer"
+                        >
+                          ကြည့်မယ်
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => saveMatchAsJson(m)}
+                          className="rounded-lg border border-emerald-400/40 bg-emerald-950/50 px-2 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-900/60 cursor-pointer"
+                        >
+                          📤
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteArchivedMatch(m.id)}
+                          className="rounded-lg border border-rose-400/40 bg-rose-950/50 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/60 cursor-pointer"
+                        >
+                          🗑️
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
