@@ -58,6 +58,10 @@ export function RoomBar({
   const hasPresence = whiteOnline !== undefined || blackOnline !== undefined || isLive;
   const bothConnected = Boolean(resolvedWhiteOnline && resolvedBlackOnline);
 
+  const turnLabel = turn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)';
+  const roleLabel =
+    role === 'W' ? 'အဖြူ (W)' : role === 'B' ? 'အနက် (B)' : 'ကြည့်ရှုသူ (Watch)';
+
   return (
     <div lang="my" className="mm-unicode flex w-full min-w-0 flex-col gap-1.5">
       {/* Lobby-first top bar without room-code controls */}
@@ -149,10 +153,10 @@ export function RoomBar({
         <p className="min-w-0 truncate">
           <span className="font-sans font-semibold text-amber-300/90 md:hidden">ကျားကွက်၃၂ · </span>
           <span>သင်: </span>
-          <span className="font-semibold text-[#f8eedf]">{role}</span>
+          <span className="font-semibold text-[#f8eedf]">{roleLabel}</span>
           <span aria-hidden="true"> · </span>
           <span>အလှည့်: </span>
-          <span className="font-semibold text-[#f8eedf]">{turn}</span>
+          <span className="font-semibold text-[#f8eedf]">{turnLabel}</span>
           <span aria-hidden="true"> · </span>
           <span>ကြည့်ရှုသူ: </span>
           <span className="font-semibold text-[#f8eedf]">{watchers}</span>
