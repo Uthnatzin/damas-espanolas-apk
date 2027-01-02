@@ -499,6 +499,7 @@ export default function App() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const statsRecordedRoomRef = useRef<string | null>(null);
   const archivedRoomRef = useRef<string | null>(null);
+  const flippedRoomRef = useRef<string | null>(null);
 
   mutedRef.current = muted;
   activeRoomRef.current = activeRoomCode;
@@ -547,15 +548,8 @@ export default function App() {
     }
   }, [winner, isLive]);
 
-  // ✅ အလှည့်အလိုက် ဘုတ်လှန်ခြင်း — သင့်အလှည့်မှာ သင့်အကောင်တွေ အောက်မှာ
-  useEffect(() => {
-    if (!isLive) return;
-    if (role !== 'W' && role !== 'B') {
-      setFlipped(false);
-      return;
-    }
-    setFlipped(turn !== role);
-  }, [turn, isLive, role]);
+  // ❌ အလှည့်အလိုက် ဘုတ်လှန်တဲ့ useEffect ကို ဖျက်ထားတယ်
+  //    (အခန်းဝင်တဲ့အခါ တစ်ခါပဲ Flip သတ်မှတ်တယ်)
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -912,6 +906,14 @@ export default function App() {
       setActiveAnimation(null);
       setUnreadChatCount(0);
       clearSelection();
+
+      // ✅ အခန်းအသစ်ဝင်တဲ့အခါ တစ်ခါပဲ Flip သတ်မှတ်
+      //    (အလှည့်တိုင်း / တစ်ဖက်ရွှေ့တိုင်း Flip မပြောင်းဘူး)
+      if (flippedRoomRef.current !== payload.roomCode) {
+        flippedRoomRef.current = payload.roomCode;
+        if (payload.yourRole === 'B') setFlipped(true);
+        else setFlipped(false);
+      }
     },
     [clearSelection]
   );
@@ -1272,6 +1274,7 @@ export default function App() {
       setIsConnecting(true);
       statsRecordedRoomRef.current = null;
       setHintMovesLeft(3);
+      flippedRoomRef.current = null;
 
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
@@ -1309,6 +1312,7 @@ export default function App() {
     prevWatchersRef.current = 0;
     preferredRoleRef.current = null;
     activeRoomRef.current = null;
+    flippedRoomRef.current = null;
     setActiveRoomCode(null);
     setOpponentName(null);
     setSeatNames({ B: null, W: null });
@@ -1975,7 +1979,7 @@ export default function App() {
             unreadChatCount={unreadChatCount}
             role={role}
             onToggleFlip={() => {
-              if (isLive) return;
+              if (isLive) return; // Online မှာ Flip ခလုတ် အလုပ်မလုပ်
               setFlipped((f) => !f);
             }}
             onToggleMute={() => setMuted((m) => !m)}
@@ -2251,7 +2255,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* ✅ မှတ်တမ်း သိမ်းမယ် ခလုတ် */}
             <button
               type="button"
               onClick={() => archiveAndDownloadMatch()}
