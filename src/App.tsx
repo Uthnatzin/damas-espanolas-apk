@@ -547,8 +547,12 @@ export default function App() {
     }
   }, [winner, isLive]);
 
-  // ❌ အလှည့်အလိုက် ဘုတ်လှန်တဲ့ useEffect ကို ဖျက်ထားတယ်
-  //    (အခန်းဝင်တဲ့အခါ yourRole ပေါ်မူတည်ပြီး applyRoomState မှာ Flip သတ်မှတ်တယ်)
+  // ✅ အလှည့်တိုင်း (turn ပြောင်းတိုင်း) အခုစရွှေ့မယ့်သူရဲ့ အရောင်က အောက်ဖက်မှာ ရှိအောင် Flip လုပ်ပါ
+  useEffect(() => {
+    if (!isLive) return;
+    if (role !== 'W' && role !== 'B') return;
+    setFlipped(turn === 'B');
+  }, [turn, isLive, role]);
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -906,13 +910,10 @@ export default function App() {
       setUnreadChatCount(0);
       clearSelection();
 
-      // ✅ အခန်းဝင်တဲ့အခါ yourRole ပေါ်မူတည်ပြီး အမြဲ Flip သတ်မှတ်
-      //    (အနက် B ဆိုရင် ဘုတ်လှန် → B ပုဆစ်များ အောက်ဖက်မှာ မြင်ရ)
-      //    (အဖြူ W ဆိုရင် ဘုတ်မလှန် → W ပုဆစ်များ အောက်ဖက်မှာ မြင်ရ)
-      //    (Watch ဆိုရင် မူရင်းအတိုင်း ထား)
-      if (payload.yourRole === 'B') {
+      // ✅ အခုစရွှေ့မယ့်သူ (payload.turn) ရဲ့ အရောင်က အောက်ဖက်မှာ ရှိအောင် သတ်မှတ်
+      if (payload.turn === 'B') {
         setFlipped(true);
-      } else if (payload.yourRole === 'W') {
+      } else {
         setFlipped(false);
       }
     },
