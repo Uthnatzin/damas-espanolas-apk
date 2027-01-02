@@ -2538,6 +2538,39 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {incomingChallenge && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4">
+          <div className="teak-panel w-full max-w-sm rounded-2xl border border-amber-400/50 p-4 text-center shadow-2xl">
+            <h2 className="text-base font-bold text-amber-300">⚔️ စိန်ခေါ်မှု ရောက်လာပါပြီ!</h2>
+            <p className="mt-2 text-xs text-[#f8eedf]">
+              <span className="font-semibold text-amber-300">
+                {incomingChallenge.challengerName || 'ကစားသမား'}
+              </span>{' '}
+              က သင့်ကို စိန်ခေါ်နေပါသည်။
+            </p>
+            <p className="mt-1 text-[11px] text-[#cbb9a2]">
+              လက်ခံမလား၊ ငြင်းပယ်မလား ရွေးချယ်ပါ။ ({challengeSecondsLeft}s)
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleRespondChallenge(false)}
+                className="flex-1 rounded-lg border border-rose-400/40 bg-rose-950/60 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-900/60 cursor-pointer"
+              >
+                ငြင်းပယ်မယ်
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRespondChallenge(true)}
+                className="flex-1 rounded-lg bg-gradient-to-b from-emerald-500 to-emerald-700 py-2 text-xs font-semibold text-white hover:from-emerald-400 hover:to-emerald-600 cursor-pointer"
+              >
+                လက်ခံမယ်
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
