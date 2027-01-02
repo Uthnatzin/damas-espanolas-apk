@@ -78,6 +78,9 @@ const SOLO_SAVE_KEY = 'damas_solo_practice_v1';
 const PLAYER_NAME_KEY = 'damas_player_name_v1';
 const PLAYER_AVATAR_KEY = 'damas_player_avatar_v1';
 const PLAYER_STATS_KEY = 'damas_player_stats_v1';
+const PLAYER_ANIMAL_KEY = 'damas_player_animal_v1';
+const TUTORIAL_SEEN_KEY = 'damas_tutorial_seen_v1';
+const DAILY_REWARD_KEY = 'damas_daily_reward_v1';
 const CHALLENGE_TIMEOUT_SEC = 30;
 
 const QUICK_REPLIES = [
@@ -89,6 +92,27 @@ const QUICK_REPLIES = [
   'သရေ',
   'အားရှိပါတယ်',
   'ဒီတစ်ခါ ငါအနိုင်ရမယ်',
+];
+
+const ANIMAL_PRESETS = ['🦁', '🐯', '🐺', '🦅', '🐉', '🐻', '🦊', '🐼'];
+
+const GETTING_STARTED_STEPS = [
+  {
+    title: '၁။ Solo လေ့ကျင့်ခန်း (အခမဲ့)',
+    body: 'ပထမဆုံးအကြိမ် ကစားသူများအတွက် Solo mode မှာ လွတ်လပ်စွာ လေ့ကျင့်နိုင်ပါသည်။ ခွေးကို နှိပ်ပြီး ရွှေ့လို့ရတဲ့ ကွက်ကို နှိပ်ပါ။',
+  },
+  {
+    title: '၂။ အွန်လိုင်း ကစားဖော်ရှာခြင်း',
+    body: 'အပေါ်ဘားက "စုရပ် (ကစားဖော်ရှာခန်း)" ကို နှိပ်ပါ။ အားနေသူတစ်ဦးကို "စိန်ခေါ်မယ်" နှိပ်ပြီး ပွဲစနိုင်ပါသည်။',
+  },
+  {
+    title: '၃။ အခန်းကုဒ်ဖြင့် ကစားခြင်း',
+    body: 'မိတ်ဆွေကို "လင့်ခ်ကူးမယ်" နှိပ်ပြီး ပို့ပါ။ သူက လင့်ခ်ကို နှိပ်ရင် အခန်းထဲ အလိုအလျောက် ဝင်သွားမယ်။',
+  },
+  {
+    title: '၄။ အကူအညီ လိုရင်',
+    body: 'စုရပ်ထဲက Viber Group လင့်ခ်မှာ ဝင်ပြီး မေးမြန်းနိုင်ပါသည်။ "စည်းမျဉ်း ?" ခလုတ်ကိုလည်း နှိပ်ကြည့်ပါ။',
+  },
 ];
 
 // === VIBER GROUP CONFIG ===
@@ -157,6 +181,24 @@ function saveAvatar(dataUrl: string): void {
   }
 }
 
+function loadSavedAnimal(): string {
+  if (typeof window === 'undefined') return ANIMAL_PRESETS[0];
+  try {
+    return localStorage.getItem(PLAYER_ANIMAL_KEY) || ANIMAL_PRESETS[0];
+  } catch {
+    return ANIMAL_PRESETS[0];
+  }
+}
+
+function saveAnimal(animal: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(PLAYER_ANIMAL_KEY, animal);
+  } catch {
+    // ignore
+  }
+}
+
 function loadPlayerStats(): PlayerStats {
   const fallback: PlayerStats = { wins: 0, losses: 0, draws: 0, games: 0, rating: 1000 };
   if (typeof window === 'undefined') return fallback;
@@ -191,6 +233,37 @@ function getRankInfo(rating: number): { label: string; color: string } {
   if (rating >= 1200) return { label: 'ကျွမ်းကျင်', color: 'text-emerald-400' };
   if (rating >= 1000) return { label: 'အလယ်အလတ်', color: 'text-sky-400' };
   return { label: 'အစပြု', color: 'text-slate-400' };
+}
+
+function isTutorialSeen(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return Boolean(localStorage.getItem(TUTORIAL_SEEN_KEY));
+  } catch {
+    return true;
+  }
+}
+
+function markTutorialSeen(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(TUTORIAL_SEEN_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+function claimDailyRewardIfAny(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const last = localStorage.getItem(DAILY_REWARD_KEY) || '';
+    if (last === today) return false;
+    localStorage.setItem(DAILY_REWARD_KEY, today);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function clearRoomQueryParam(): void {
@@ -236,6 +309,17 @@ async function autoCropAvatar(file: File, size = 256, quality = 0.85): Promise<s
   });
 }
 
+function vibrate(pattern: number | number[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export default function App() {
   const [flipped, setFlipped] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -263,6 +347,7 @@ export default function App() {
   const [playerName, setPlayerName] = useState<string>(() => loadSavedPlayerName());
   const [nameInput, setNameInput] = useState<string>(() => loadSavedPlayerName());
   const [playerAvatar, setPlayerAvatar] = useState<string>(() => loadSavedAvatar());
+  const [playerAnimal, setPlayerAnimal] = useState<string>(() => loadSavedAnimal());
   const [playerStats, setPlayerStats] = useState<PlayerStats>(() => loadPlayerStats());
   const [editingName, setEditingName] = useState<boolean>(false);
 
@@ -304,6 +389,18 @@ export default function App() {
   const [chatDraft, setChatDraft] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => !isTutorialSeen());
+  const [tutorialStep, setTutorialStep] = useState(0);
+  const [gettingStartedOpen, setGettingStartedOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [hintMovesLeft, setHintMovesLeft] = useState<number>(() =>
+    getInitialRoomFromUrl() ? 3 : 999
+  );
+  const [hintTarget, setHintTarget] = useState<{ from: number; to: number } | null>(null);
+  const [resultModalOpen, setResultModalOpen] = useState(false);
+  const [lastRatingDelta, setLastRatingDelta] = useState<number>(0);
+  const [connectionLost, setConnectionLost] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
   const activeRoomRef = useRef<string | null>(null);
@@ -347,6 +444,26 @@ export default function App() {
       setChatDraft('');
     }
   }, [isLive]);
+
+  useEffect(() => {
+    if (claimDailyRewardIfAny()) {
+      setPlayerStats((prev) => {
+        const next = { ...prev, rating: prev.rating + 2 };
+        savePlayerStats(next);
+        return next;
+      });
+      flashNote('နေ့စဉ်ဆု — Rating +2');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (winner && isLive) {
+      setResultModalOpen(true);
+    } else {
+      setResultModalOpen(false);
+    }
+  }, [winner, isLive]);
 
   const triggerMoveAnimation = useCallback((move: DamasMove, boardAfter: BoardMap) => {
     const piece = boardAfter[move.to];
@@ -540,7 +657,6 @@ export default function App() {
     }
   }, [board, history, isLive, playMode, startingTurn, turn, winner]);
 
-  // === STATS RECORDING (Online match ပြီးဆုံးတိုင်း) ===
   useEffect(() => {
     if (!winner || !isLive || !activeRoomCode) return;
     if (role !== 'W' && role !== 'B') return;
@@ -549,16 +665,22 @@ export default function App() {
 
     setPlayerStats((prev) => {
       const next: PlayerStats = { ...prev, games: prev.games + 1 };
+      let delta = 0;
       if (winner === 'DRAW') {
         next.draws += 1;
         next.rating = Math.max(100, next.rating + 5);
+        delta = 5;
       } else if (winner === role) {
         next.wins += 1;
         next.rating += 25;
+        delta = 25;
+        vibrate([60, 40, 60]);
       } else {
         next.losses += 1;
         next.rating = Math.max(100, next.rating - 20);
+        delta = -20;
       }
+      setLastRatingDelta(delta);
       savePlayerStats(next);
       return next;
     });
@@ -623,6 +745,7 @@ export default function App() {
 
     const handleConnect = () => {
       setMySocketId(socket.id ?? null);
+      setConnectionLost(false);
       emitLobbyJoinIfNeeded();
       const target = activeRoomRef.current;
       if (target) {
@@ -640,6 +763,7 @@ export default function App() {
       setMySocketId(null);
       setIsLive(false);
       setIsConnecting(false);
+      setConnectionLost(true);
       setOutgoingChallengeTo(null);
       setIncomingChallenge(null);
       setPlayersOnline({ B: false, W: false });
@@ -653,6 +777,7 @@ export default function App() {
     const handleConnectError = () => {
       setIsLive(false);
       setIsConnecting(false);
+      setConnectionLost(true);
       setPlayersOnline({ B: false, W: false });
       setPlayMode('solo');
       flashNote('Server မရပါ။ Offline Solo mode ဖြင့် ဆက်လက်လေ့ကျင့်နိုင်ပါသည်။');
@@ -699,6 +824,7 @@ export default function App() {
         challengerName: payload.challengerName || 'ကစားသမား',
       });
       playAlertCue('challenge');
+      vibrate([140, 80, 140]);
       flashNote(`${payload.challengerName || 'ကစားသမား'} က စိန်ခေါ်နေပါသည်။`);
     };
 
@@ -734,6 +860,7 @@ export default function App() {
       setChatMessages([]);
       setIsConnecting(true);
       statsRecordedRoomRef.current = null;
+      setHintMovesLeft(3);
 
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
@@ -832,9 +959,11 @@ export default function App() {
         setReplayIndex(payload.history.length);
       }
       clearSelection();
+      setHintTarget(null);
       if (payload.lastMove) {
         playMoveSound(payload.lastMove);
         triggerMoveAnimation(payload.lastMove, payload.board);
+        vibrate(payload.lastMove.captures.length > 0 ? 30 : 15);
       }
     };
 
@@ -955,6 +1084,7 @@ export default function App() {
       setUnreadChatCount(0);
       setIsConnecting(true);
       statsRecordedRoomRef.current = null;
+      setHintMovesLeft(3);
 
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
@@ -1004,6 +1134,7 @@ export default function App() {
     setChatMessages([]);
     setUnreadChatCount(0);
     setPlayMode('solo');
+    setResultModalOpen(false);
     clearRoomQueryParam();
     clearSelection();
     flashNote('Offline Solo mode သို့ ပြန်ထွက်လိုက်ပါပြီ။');
@@ -1188,16 +1319,29 @@ export default function App() {
     [legalMoves]
   );
 
-  // ✅ Watch ဝင်ကြည့်လို့ရအောင် — Live မှာ role W/B ဖြစ်မှ ရွှေ့ခွင့်ပြု၊ Watch က ကြည့်ရုံ
   const canInteract = useMemo(() => {
     if (studyMode || winner || activeAnimation) return false;
     if (!isLive) return true;
     return role === 'W' || role === 'B';
   }, [activeAnimation, isLive, role, studyMode, winner]);
 
+  const legalTargetsFromSelected = useMemo(() => {
+    const targets = new Set<number>();
+    if (selectedSquare == null) return targets;
+    for (const m of legalMoves) {
+      if (m.from === selectedSquare) {
+        targets.add(m.to);
+      }
+    }
+    return targets;
+  }, [legalMoves, selectedSquare]);
+
   const handleSquareClick = useCallback(
     (sq: number) => {
-      if (!canInteract) return;
+      if (!canInteract) {
+        flashNote('အခုအလှည့်မှာ ရွှေ့လို့မရပါ။');
+        return;
+      }
       const piece = board[sq];
 
       if (selectedSquare === null) {
@@ -1207,7 +1351,14 @@ export default function App() {
           return;
         }
         const movesFromSq = legalMoves.filter((m) => m.from === sq);
-        if (movesFromSq.length === 0) return;
+        if (movesFromSq.length === 0) {
+          flashNote(
+            hasMandatoryCapture
+              ? 'အတင်းစားရမယ့် ခွေးကို အရင်ရွှေ့ပါ။'
+              : 'ဒီခွေးက ရွှေ့လို့ မရပါ။'
+          );
+          return;
+        }
         setSelectedSquare(sq);
         setPendingPath([sq]);
         return;
@@ -1229,6 +1380,7 @@ export default function App() {
       );
 
       if (exactMove) {
+        vibrate(exactMove.captures.length > 0 ? 30 : 15);
         if (isLive && activeRoomRef.current && socketRef.current?.connected) {
           socketRef.current.emit('make-move', {
             roomCode: activeRoomRef.current,
@@ -1236,6 +1388,7 @@ export default function App() {
             expectedVersion: versionRef.current,
           });
           clearSelection();
+          setHintTarget(null);
           return;
         }
 
@@ -1258,6 +1411,7 @@ export default function App() {
         setHistory((prev) => [...prev, record]);
         setReplayIndex(history.length + 1);
         clearSelection();
+        setHintTarget(null);
         playMoveSound(exactMove);
         triggerMoveAnimation(exactMove, nextBoard);
         return;
@@ -1281,6 +1435,12 @@ export default function App() {
           setPendingPath([sq]);
           return;
         }
+        flashNote(
+          hasMandatoryCapture
+            ? 'အတင်းစားရမယ့် ခွေးကို အရင်ရွှေ့ပါ။'
+            : 'ဒီခွေးက ရွှေ့လို့ မရပါ။'
+        );
+        return;
       }
 
       const matched = findMatchingLegalMove(board, turn, { from: selectedSquare, to: sq });
@@ -1303,9 +1463,11 @@ export default function App() {
         setHistory((prev) => [...prev, record]);
         setReplayIndex(history.length + 1);
         clearSelection();
+        setHintTarget(null);
         playMoveSound(matched);
         triggerMoveAnimation(matched, nextBoard);
       } else {
+        flashNote('ရွှေ့မှု မမှန်ကန်ပါ။ ထပ်စမ်းကြည့်ပါ။');
         clearSelection();
       }
     },
@@ -1314,6 +1476,7 @@ export default function App() {
       canInteract,
       clearSelection,
       flashNote,
+      hasMandatoryCapture,
       history.length,
       isLive,
       legalMoves,
@@ -1325,6 +1488,27 @@ export default function App() {
       turn,
     ]
   );
+
+  const handleHint = useCallback(() => {
+    if (studyMode || winner) return;
+    if (hintMovesLeft <= 0) {
+      flashNote('အကြံပြုချက် ကုန်သွားပါပြီ။');
+      return;
+    }
+    if (legalMoves.length === 0) {
+      flashNote('ရွှေ့လို့ရတဲ့ ခွေး မရှိပါ။');
+      return;
+    }
+    const capture = legalMoves.find((m) => m.captures.length > 0);
+    const chosen = capture || legalMoves[0];
+    setHintTarget({ from: chosen.from, to: chosen.to });
+    if (isLive) {
+      setHintMovesLeft((n) => Math.max(0, n - 1));
+    }
+    flashNote(
+      `အကြံပြုချက်: ${chosen.from} → ${chosen.to}${chosen.captures.length > 0 ? ' (စားမယ်)' : ''}`
+    );
+  }, [flashNote, hintMovesLeft, isLive, legalMoves, studyMode, winner]);
 
   const handleReset = useCallback(() => {
     if (isLive && activeRoomRef.current && socketRef.current?.connected) {
@@ -1344,6 +1528,7 @@ export default function App() {
     setReplayIndex(0);
     setIsPlayingReplay(false);
     setStudyMode(false);
+    setHintTarget(null);
     clearSelection();
     try {
       localStorage.removeItem(SOLO_SAVE_KEY);
@@ -1351,6 +1536,18 @@ export default function App() {
       // Ignore storage errors
     }
   }, [clearSelection, isLive]);
+
+  const handleRematch = useCallback(() => {
+    if (isLive && socketRef.current?.connected) {
+      socketRef.current.emit('rematch');
+      setResultModalOpen(false);
+      statsRecordedRoomRef.current = null;
+      flashNote('Rematch တောင်းဆိုလိုက်ပါပြီ။');
+    } else {
+      handleReset();
+      setResultModalOpen(false);
+    }
+  }, [flashNote, handleReset, isLive]);
 
   useEffect(() => {
     if (!isPlayingReplay || history.length === 0) return;
@@ -1397,6 +1594,15 @@ export default function App() {
 
   const rankInfo = useMemo(() => getRankInfo(playerStats.rating), [playerStats.rating]);
 
+  const myAnimalForTurn = useMemo(() => {
+    return playerAnimal;
+  }, [playerAnimal]);
+
+  const isMyTurnIndicator = useMemo(() => {
+    if (!isLive) return true;
+    return displayedTurn === role;
+  }, [displayedTurn, isLive, role]);
+
   return (
     <div
       lang="my"
@@ -1432,7 +1638,51 @@ export default function App() {
           onlineCount={onlineCount}
         />
 
-        {/* VS Banner (Online room) */}
+        {connectionLost && (
+          <div className="mx-auto w-full max-w-[680px] rounded-lg border border-rose-400/40 bg-rose-950/60 px-3 py-1.5 text-center text-[11px] text-rose-200">
+            ချိတ်ဆက်မှု ပြတ်တောက်နေသည် — ပြန်ချိတ်နေသည်...
+          </div>
+        )}
+
+        <div className="mx-auto flex w-full max-w-[680px] items-center justify-between gap-2">
+          <div
+            className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${
+              winner
+                ? 'border-amber-400/40 bg-amber-950/50 text-amber-200'
+                : isMyTurnIndicator
+                  ? 'border-emerald-400/40 bg-emerald-950/50 text-emerald-200'
+                  : 'border-rose-400/40 bg-rose-950/50 text-rose-200'
+            }`}
+          >
+            {winner
+              ? winner === 'DRAW'
+                ? 'သရေပွဲ'
+                : `${winner === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'} အနိုင်ရ`
+              : isLive
+                ? isMyTurnIndicator
+                  ? 'သင့်အလှည့်!'
+                  : 'ပြိုင်ဘက်အလှည့်...'
+                : `အလှည့်: ${displayedTurn === 'W' ? 'အဖြူ (W)' : 'အနက် (B)'}`}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleHint}
+              disabled={studyMode || Boolean(winner)}
+              className="rounded-lg border border-amber-400/40 bg-[#24160e] px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-[#342116] disabled:opacity-40 cursor-pointer"
+            >
+              အကြံပေးပါ {isLive ? `(${hintMovesLeft})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="rounded-lg border border-[#d9a758]/30 bg-[#24160e] px-2.5 py-1 text-[11px] font-semibold text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+            >
+              စည်းမျဉ်း ?
+            </button>
+          </div>
+        </div>
+
         {isLive && (seatNames.B || seatNames.W || seatAvatars.B || seatAvatars.W || myAvatarForSeat) && (
           <div className="mx-auto flex w-full max-w-[680px] items-center justify-between gap-2 rounded-xl border border-[#d9a758]/25 bg-[#1a100a] px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -1508,7 +1758,7 @@ export default function App() {
         )}
 
         <main className="grid w-full grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="flex w-full items-center justify-center">
+          <div className="relative flex w-full items-center justify-center">
             <Board
               board={displayedBoard}
               flipped={flipped}
@@ -1522,6 +1772,35 @@ export default function App() {
               onAnimationEnd={handleAnimationEnd}
               onSquareClick={handleSquareClick}
             />
+
+            <div className="pointer-events-none absolute inset-0 grid grid-cols-8 grid-rows-4">
+              {Array.from({ length: 32 }).map((_, idx) => {
+                const sq = flipped ? 31 - idx : idx;
+                const piece = displayedBoard[sq];
+                if (!piece) return <div key={idx} />;
+                const owner = pieceOwner(piece);
+                const emoji = myAnimalForTurn;
+                const isSelected = selectedSquare === sq;
+                const isHint = hintTarget?.from === sq || hintTarget?.to === sq;
+                const isLegalTarget = legalTargetsFromSelected.has(sq);
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-center justify-center text-2xl sm:text-3xl ${
+                      isSelected ? 'scale-110' : ''
+                    } ${isHint ? 'animate-pulse' : ''}`}
+                  >
+                    <span
+                      className={`drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)] ${
+                        owner === 'W' ? 'brightness-110' : ''
+                      } ${isLegalTarget ? 'ring-2 ring-emerald-400 rounded-full' : ''}`}
+                    >
+                      {emoji}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <SidePanel
@@ -1579,7 +1858,184 @@ export default function App() {
         </main>
       </div>
 
-      {/* Lobby Modal */}
+      {tutorialOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
+          <div className="teak-panel w-full max-w-md rounded-2xl border border-amber-400/40 p-4 shadow-2xl">
+            <h2 className="text-base font-bold text-amber-300">ကျားကွက်၃၂ သို့ ကြိုဆိုပါသည်</h2>
+            <p className="mt-1 text-[11px] text-[#cbb9a2]">
+              အသစ်စသူများအတွက် သင်ခန်းစာ ({tutorialStep + 1}/4)
+            </p>
+
+            {tutorialStep === 0 && (
+              <div className="mt-3 text-sm text-[#f8eedf]">
+                <p>၁။ သင့်ခွေးကို နှိပ်ပြီး ရွှေ့လို့ရတဲ့ ကွက်ကို နှိပ်ပါ။</p>
+                <p className="mt-2 text-xs text-[#cbb9a2]">
+                  အစိမ်းရောင်အစက်က ရွှေ့လို့ရတဲ့ကွက်၊ အနီရောင်အစက်က စားလို့ရတဲ့ကွက် ဖြစ်သည်။
+                </p>
+              </div>
+            )}
+            {tutorialStep === 1 && (
+              <div className="mt-3 text-sm text-[#f8eedf]">
+                <p>၂။ အတင်းစားရမယ့် ခွေးကို အနီရောင်နဲ့ ပြထားတယ်။</p>
+                <p className="mt-2 text-xs text-[#cbb9a2]">
+                  စားလို့ရတဲ့ ခွေးရှိရင် မဖြစ်မနေ စားရမည်။
+                </p>
+              </div>
+            )}
+            {tutorialStep === 2 && (
+              <div className="mt-3 text-sm text-[#f8eedf]">
+                <p>၃။ နောက်ဆုံးတန်းရောက်ရင် ဘုရင်ဖြစ်ပြီး နှစ်ဖက်လုံးရွှေ့နိုင်တယ်။</p>
+                <p className="mt-2 text-xs text-[#cbb9a2]">
+                  အားလုံးပါပြီ — ကစားရန် အဆင်သင့်ဖြစ်ပါပြီ!
+                </p>
+              </div>
+            )}
+            {tutorialStep === 3 && (
+              <div className="mt-3 text-sm text-[#f8eedf]">
+                <p>၄။ အွန်လိုင်းမှာ ကစားချင်ရင် "စုရပ်" ကို နှိပ်ပြီး ကစားဖော်ရှာပါ။</p>
+                <p className="mt-2 text-xs text-[#cbb9a2]">
+                  အကူအညီလိုရင် Viber Group မှာ မေးနိုင်ပါတယ်။
+                </p>
+              </div>
+            )}
+
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  markTutorialSeen();
+                  setTutorialOpen(false);
+                }}
+                className="text-[11px] text-[#cbb9a2] underline-offset-2 hover:underline cursor-pointer"
+              >
+                ကျော်မယ်
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (tutorialStep >= 3) {
+                    markTutorialSeen();
+                    setTutorialOpen(false);
+                  } else {
+                    setTutorialStep((s) => s + 1);
+                  }
+                }}
+                className="rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-4 py-1.5 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
+              >
+                {tutorialStep >= 3 ? 'စတင်ကစားမယ်' : 'နောက်တစ်ဆင့်'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {gettingStartedOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
+          <div className="teak-panel max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#d9a758]/40 p-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-amber-300">App စတင်အသုံးပြုပုံ</h2>
+              <button
+                type="button"
+                onClick={() => setGettingStartedOpen(false)}
+                className="rounded-lg border border-[#d9a758]/30 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] cursor-pointer"
+              >
+                ပိတ်မယ်
+              </button>
+            </div>
+            <div className="mt-3 space-y-2.5">
+              {GETTING_STARTED_STEPS.map((step, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-3"
+                >
+                  <div className="text-xs font-semibold text-amber-300">{step.title}</div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#cbb9a2]">{step.body}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGettingStartedOpen(false);
+                  setRulesOpen(true);
+                }}
+                className="text-[11px] text-amber-300 underline-offset-2 hover:underline cursor-pointer"
+              >
+                စည်းမျဉ်းများ ကြည့်မယ်
+              </button>
+              <button
+                type="button"
+                onClick={() => setGettingStartedOpen(false)}
+                className="rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 px-4 py-1.5 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
+              >
+                နားလည်ပါပြီ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rulesOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
+          <div className="teak-panel max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#d9a758]/40 p-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-amber-300">ကျားကွက်၃၂ စည်းမျဉ်းများ</h2>
+              <button
+                type="button"
+                onClick={() => setRulesOpen(false)}
+                className="rounded-lg border border-[#d9a758]/30 bg-[#24160e] px-2.5 py-1 text-xs text-[#e9d7bc] cursor-pointer"
+              >
+                ပိတ်မယ်
+              </button>
+            </div>
+            <ul className="mt-3 space-y-2 text-xs text-[#f8eedf]">
+              <li>• ခွေးများသည် ထောင့်ဖြတ်အတိုင်း ရွှေ့ရသည်။</li>
+              <li>• စားလို့ရတဲ့ ခွေးရှိရင် မဖြစ်မနေ စားရမည် (အတင်းစားရမယ်)။</li>
+              <li>• နောက်ဆုံးတန်းရောက်ရင် ဘုရင်ဖြစ်ပြီး နှစ်ဖက်လုံးရွှေ့နိုင်သည်။</li>
+              <li>• ပြိုင်ဘက်ခွေးအားလုံး ကုန်သွားရင် အနိုင်ရသည်။</li>
+              <li>• ရွှေ့လို့မရတဲ့အခြေအနေ ရောက်ရင် ရှုံးသည်။</li>
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {resultModalOpen && winner && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
+          <div className="teak-panel w-full max-w-sm rounded-2xl border border-amber-400/45 p-4 text-center shadow-2xl">
+            <h2 className="text-lg font-bold text-amber-300">
+              {winner === 'DRAW'
+                ? '🤝 သရေပွဲ'
+                : winner === role
+                  ? '🎉 သင်အနိုင်ရပါပြီ!'
+                  : '😢 ရှုံးသွားပါပြီ'}
+            </h2>
+            <p className="mt-2 text-xs text-[#f8eedf]">
+              Rating ပြောင်းလဲမှု: {lastRatingDelta >= 0 ? `+${lastRatingDelta}` : lastRatingDelta}
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setResultModalOpen(false);
+                  leaveRoom();
+                }}
+                className="flex-1 rounded-lg border border-[#d9a758]/30 bg-[#24160e] py-2 text-xs font-semibold text-[#e9d7bc] hover:bg-[#342116] cursor-pointer"
+              >
+                ထွက်မယ်
+              </button>
+              <button
+                type="button"
+                onClick={handleRematch}
+                className="flex-1 rounded-lg bg-gradient-to-b from-amber-500 to-amber-600 py-2 text-xs font-semibold text-[#23150b] hover:from-amber-400 hover:to-amber-500 cursor-pointer"
+              >
+                ပြန်ကစားမယ်
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {lobbyOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
           <div className="teak-panel flex max-h-[88dvh] w-full max-w-md flex-col gap-3 overflow-hidden rounded-2xl border border-[#d9a758]/35 p-4 shadow-2xl">
@@ -1599,7 +2055,14 @@ export default function App() {
               </button>
             </div>
 
-            {/* Name & Avatar editor */}
+            <button
+              type="button"
+              onClick={() => setGettingStartedOpen(true)}
+              className="w-full rounded-lg border border-amber-400/40 bg-[#2b1c12] px-3 py-2 text-left text-xs font-semibold text-amber-200 hover:bg-[#3d281b] cursor-pointer"
+            >
+              📖 App စတင်အသုံးပြုပုံ (Getting Started)
+            </button>
+
             <div className="rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-3">
               <div className="mb-2 flex items-center gap-3">
                 <label className="relative flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-[#d9a758]/40 bg-[#24160e] hover:border-amber-400">
@@ -1665,9 +2128,34 @@ export default function App() {
                   </p>
                 </div>
               </div>
+
+              <div className="mt-2">
+                <div className="mb-1 text-[11px] text-[#cbb9a2]">ခွေးအမျိုးအစား (Animal) ရွေးပါ</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ANIMAL_PRESETS.map((emoji) => {
+                    const active = playerAnimal === emoji;
+                    return (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          setPlayerAnimal(emoji);
+                          saveAnimal(emoji);
+                        }}
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg border text-lg ${
+                          active
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : 'border-[#d9a758]/25 bg-[#24160e] text-[#f8eedf] hover:bg-[#342116]'
+                        } cursor-pointer`}
+                      >
+                        {emoji}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
-            {/* === PLAYER STATS / RANK CARD === */}
             <div className="rounded-xl border border-amber-400/25 bg-[#1a100a] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -1695,7 +2183,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* === VIBER GROUP INVITE CARD (with visible link) === */}
             <div className="rounded-xl border border-purple-400/30 bg-[#1c1324] p-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f8eedf]">
                 <span className="inline-block h-2 w-2 rounded-full bg-purple-500" />
@@ -1729,7 +2216,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Outgoing challenge banner */}
             {outgoingChallengeTo && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#362213] px-3 py-2 text-xs text-amber-200">
                 <span>
@@ -1745,7 +2231,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Player list */}
             <div className="damas-scroll flex-1 overflow-y-auto rounded-xl border border-[#d9a758]/20 bg-[#1a100a] p-2">
               {lobbyPlayers.length === 0 ? (
                 <div className="flex h-36 items-center justify-center text-center text-xs text-[#9e8973]">
@@ -1814,7 +2299,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating Chat Box */}
       {chatOpen && (
         <div
           className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-[460px] px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[360px] sm:px-0 sm:pb-0"
@@ -1838,7 +2322,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* === VIBER GROUP LINK BANNER (with visible link) === */}
             <div className="rounded-lg border border-purple-400/30 bg-[#231726] px-2.5 py-1.5 text-[10px] text-purple-200">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate">Viber Group ထဲ ဝင်ပြီး ကစားဖော်ရှာပါ</span>
@@ -1967,7 +2450,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Incoming Challenge Modal */}
       {incomingChallenge && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
           <div className="teak-panel flex w-full max-w-sm flex-col gap-3 rounded-2xl border border-amber-400/45 p-4 text-center shadow-2xl">
